@@ -16,6 +16,12 @@ export const ProviderApiKeyValidationProviderSchema = z.enum([
  * Settings contracts define the IPC interface for user settings.
  * These are the simplest endpoints - no complex input, just get/set operations.
  */
+const Readability = z.enum([
+  "readable",
+  "unreadable",
+  "skipped",
+  "unavailable",
+]);
 const BackupFileState = z.enum([
   "verified",
   "mismatch",
@@ -34,6 +40,8 @@ export const settingsContracts = {
           timestamp: z.string().nullable(),
           settings: BackupFileState,
           database: BackupFileState,
+          settingsJson: Readability,
+          sqlite: Readability,
         }),
       ),
     }),

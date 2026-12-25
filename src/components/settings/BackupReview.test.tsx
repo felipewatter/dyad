@@ -9,7 +9,15 @@ it("reviews only on demand and distinguishes mismatches from omitted data", asyn
   check.mockResolvedValue({
     available: true,
     limited: false,
-    rows: [{ timestamp: null, settings: "omitted", database: "mismatch" }],
+    rows: [
+      {
+        timestamp: null,
+        settings: "omitted",
+        database: "mismatch",
+        settingsJson: "skipped",
+        sqlite: "skipped",
+      },
+    ],
   });
   const view = render(
     <QueryClientProvider client={client}>
@@ -21,6 +29,7 @@ it("reviews only on demand and distinguishes mismatches from omitted data", asyn
     fireEvent.click(screen.getByRole("button", { name: "Check backups" }));
     await screen.findByText(/Database · Checksum mismatch/);
     screen.getByText(/Settings · Not included/);
+    screen.getByText(/SQLite · Read check skipped/);
     screen.getByText(/Keep the original/);
   } finally {
     view.unmount();

@@ -4,6 +4,9 @@ import { SETTING_IDS } from "@/lib/settingsSearchIndex";
 import { Button } from "../ui/button";
 
 const labels = {
+  readable: "Read check passed",
+  unreadable: "Read check failed",
+  skipped: "Read check skipped",
   verified: "Checksum matches",
   mismatch: "Checksum mismatch",
   omitted: "Not included",
@@ -20,8 +23,10 @@ export function BackupReview() {
       <h3 className="font-medium">Review local backups</h3>
       <p>
         Check saved settings and database files against their original
-        checksums. Project folders are separate. This does not restore files or
-        test database recovery.
+        checksums. Also check JSON structure and SQLite readability in memory
+        after a match. Limits are 1 MiB per settings file, 8 MiB per database
+        and 32 MiB total. Project folders are separate. A successful read does
+        not guarantee a full restore.
       </p>
       <Button
         variant="outline"
@@ -49,12 +54,17 @@ export function BackupReview() {
                 : "Unreadable backup details"}
             </strong>
             <p>Settings · {labels[r.settings]}</p>
+            <p>Settings JSON · {labels[r.settingsJson]}</p>
             <p>Database · {labels[r.database]}</p>
+            <p>SQLite · {labels[r.sqlite]}</p>
           </div>
         ))}
         {result?.rows.some((r) =>
-          [r.database, r.settings].some(
-            (status) => status === "mismatch" || status === "unavailable",
+          [r.database, r.settings, r.sqlite, r.settingsJson].some(
+            (status) =>
+              status === "unreadable" ||
+              status === "mismatch" ||
+              status === "unavailable",
           ),
         ) && (
           <p>

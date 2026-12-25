@@ -1,4 +1,5 @@
 // @vitest-environment node
+import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, rm, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -69,6 +70,54 @@ it("limits the amount of work per request and reports partial results", async ()
     expect(review.limited).toBe(true);
     expect(review.rows).toHaveLength(20);
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("separates checksum matches from actual SQLite and JSON readability without creating files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "dyad-readable-"));
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE apps (id INTEGER PRIMARY KEY)");
+    const image = db.serialize();
+    for (const [i, bytes] of [
+      image,
+      Buffer.from("not sqlite"),
+      Buffer.alloc(8 * 1024 * 1024 + 1),
+    ].entries()) {
+      const dir = join(root, String(i));
+      await mkdir(dir);
+      const json = i === 0 ? '{"token":"private"}' : "[";
+      await writeFile(join(dir, "user-settings.json"), json);
+      await writeFile(join(dir, "sqlite.db"), bytes);
+      const hash = (v: Buffer | string) =>
+        createHash("sha256").update(v).digest("hex");
+      await writeFile(
+        join(dir, "backup.json"),
+        JSON.stringify({
+          timestamp: new Date(2026, 0, 3 - i).toISOString(),
+          files: { database: true, settings: true },
+          checksums: { database: hash(bytes), settings: hash(json) },
+        }),
+      );
+    }
+    const result = await reviewBackups(root);
+    expect(
+      result.rows.map((r) => [r.database, r.sqlite, r.settingsJson]),
+    ).toEqual([
+      ["verified", "readable", "readable"],
+      ["verified", "unreadable", "unreadable"],
+      ["verified", "skipped", "unreadable"],
+    ]);
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect((await readdir(join(root, "0"))).sort()).toEqual([
+      "backup.json",
+      "sqlite.db",
+      "user-settings.json",
+    ]);
+    expect(await reviewBackups(root)).toEqual(result);
+  } finally {
+    db.close();
     await rm(root, { recursive: true, force: true });
   }
 });
