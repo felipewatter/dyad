@@ -221,6 +221,11 @@ const entry = z
     at: time,
     status: z.enum(["matched", "production", "unknown"]),
     createdAt: time.optional(),
+    local: z
+      .string()
+      .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i)
+      .optional(),
+    dirty: z.boolean().optional(),
     sha: z
       .string()
       .regex(/^[a-f0-9]{7,64}$/i)
@@ -293,6 +298,19 @@ function Provider({
       setFailed(true);
     }
   }
+  async function localCommit() {
+    try {
+      const params = { appId: app.id };
+      const before = (await ipc.app.getCurrentCommitHash(params)).commitHash;
+      if (!before || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(before))
+        return {};
+      const dirty = (await ipc.git.getUncommittedFiles(params)).length > 0;
+      const after = (await ipc.app.getCurrentCommitHash(params)).commitHash;
+      return before === after ? { local: before, dirty } : {};
+    } catch {
+      return {};
+    }
+  }
   function describe(v: Entry) {
     const label =
       v.status === "production" && v.createdAt !== undefined
@@ -300,6 +318,18 @@ function Provider({
             t("production"),
             new Date(v.createdAt).toLocaleString(),
             v.sha?.slice(0, 10) ?? t("unknown"),
+            ...(v.local
+              ? [
+                  t("localHead") + " " + v.local.slice(0, 10),
+                  v.dirty
+                    ? t("uncommitted")
+                    : !v.sha || v.sha.length !== v.local.length
+                      ? t("unknown")
+                      : v.sha.toLowerCase() === v.local.toLowerCase()
+                        ? t("sameCommit")
+                        : t("differentCommit"),
+                ]
+              : [t("localHead") + " " + t("unknown")]),
           ].join(" · ")
         : v.status === "matched"
           ? t("matched")
@@ -350,6 +380,7 @@ function Provider({
             status: "production",
             createdAt: result.createdAt,
             sha: result.sha ?? undefined,
+            ...(await localCommit()),
           });
         }
       }

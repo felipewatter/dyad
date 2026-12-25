@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "localHead": "로컬 커밋",
+    "uncommitted": "로컬 변경 사항",
+    "sameCommit": "같은 커밋",
+    "differentCommit": "다른 커밋",
     "checkVisible": "표시된 프로젝트 확인",
     "stopBatch": "현재 확인 후 중지",
     "history": "이 기기의 최근 확인 기록",

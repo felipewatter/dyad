@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "localHead": "Versão local",
+    "uncommitted": "Alterações locais",
+    "sameCommit": "Mesma versão registrada",
+    "differentCommit": "Versões diferentes",
     "checkVisible": "Verificar projetos visíveis",
     "stopBatch": "Parar após a verificação atual",
     "history": "Consultas recentes neste dispositivo",

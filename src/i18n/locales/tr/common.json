@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "localHead": "Yerel sürüm",
+    "uncommitted": "Yerel değişiklikler",
+    "sameCommit": "Aynı sürüm",
+    "differentCommit": "Farklı sürümler",
     "checkVisible": "Görünen projeleri denetle",
     "stopBatch": "Geçerli denetimden sonra dur",
     "history": "Bu cihazdaki son kontroller",

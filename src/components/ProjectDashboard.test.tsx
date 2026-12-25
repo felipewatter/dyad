@@ -7,9 +7,12 @@ const { verify, production, openApp } = vi.hoisted(() => ({
   production: vi.fn(),
   openApp: vi.fn(),
 }));
+const local = vi.hoisted(() => ({ head: vi.fn(), changes: vi.fn() }));
 vi.mock("@/ipc/types", () => ({
   ipc: {
     github: { verifyConnection: verify },
+    app: { getCurrentCommitHash: local.head },
+    git: { getUncommittedFiles: local.changes },
     vercel: { productionSnapshot: production },
   },
 }));
@@ -159,3 +162,30 @@ it("stops the queue after the in-flight check", async () => {
   await screen.findByText("checkVisible");
   expect(production).not.toHaveBeenCalled();
 });
+it.each([
+  ["sameCommit", "a".repeat(40), false, false],
+  ["differentCommit", "a".repeat(39) + "b", false, false],
+  ["uncommitted", "a".repeat(40), true, false],
+  ["unknown", "a".repeat(10), false, false],
+  ["unknown", "a".repeat(40), false, true],
+] as const)(
+  "compares only complete stable local and production identifiers (%s)",
+  async (label, sha, dirty, moved) => {
+    local.head
+      .mockResolvedValueOnce({ commitHash: "a".repeat(40) })
+      .mockResolvedValueOnce({ commitHash: (moved ? "c" : "a").repeat(40) });
+    local.changes.mockResolvedValueOnce(dirty ? [{ path: "change.ts" }] : []);
+    production.mockResolvedValueOnce({
+      teamId: "team_A",
+      projectId: "shop",
+      createdAt: 1000,
+      sha,
+    });
+    render(<Portfolio close={vi.fn()} />);
+    expect(local.head).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("check Vercel Alpha"));
+    await screen.findByText(new RegExp("production.*" + label));
+    if (label !== "sameCommit")
+      expect(screen.queryByText(/sameCommit/)).toBeNull();
+  },
+);

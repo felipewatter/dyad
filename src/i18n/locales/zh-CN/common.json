@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "localHead": "本地提交",
+    "uncommitted": "本地更改",
+    "sameCommit": "相同提交",
+    "differentCommit": "不同提交",
     "checkVisible": "检查可见项目",
     "stopBatch": "当前检查后停止",
     "history": "此设备上的近期检查",
