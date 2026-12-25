@@ -1,3 +1,4 @@
+import { stagePackageNotices } from "./src/lib/package_notices";
 import { windowsSign } from "./windowsSign";
 import {
   removeUnusedAppPackageFiles,
@@ -188,10 +189,12 @@ const config: ForgeConfig = {
     windowsSign: isWindowsSigningEnabled ? windowsSign : undefined,
     afterCopy: [
       (buildPath, _electronVersion, platform, arch, callback) => {
-        removeUnusedAppPackageFiles(buildPath, platform, arch).then(
-          () => callback(),
-          (error) => callback(error as Error),
-        );
+        removeUnusedAppPackageFiles(buildPath, platform, arch)
+          .then(() => stagePackageNotices(buildPath))
+          .then(
+            () => callback(),
+            (error) => callback(error as Error),
+          );
       },
       // Must run after the cleanup above and before the asar is created, so
       // the shipped bundles are the ones carrying the chunk IDs.
