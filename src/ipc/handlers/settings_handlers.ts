@@ -1,3 +1,6 @@
+import { app } from "electron";
+import { join } from "node:path";
+import { reviewBackups } from "../services/backup_review";
 import { getSubscriptionAccount } from "../services/codex_subscription_account";
 import { createTypedHandler } from "./base";
 import { settingsContracts } from "../types/settings";
@@ -14,7 +17,16 @@ import {
   acknowledgeSubscriptionConnection,
 } from "../services/codex_subscription_auth";
 
+let reviewing: ReturnType<typeof reviewBackups> | undefined;
 export function registerSettingsHandlers() {
+  createTypedHandler(settingsContracts.reviewBackups, async () => {
+    reviewing ??= reviewBackups(
+      join(app.getPath("userData"), "backups"),
+    ).finally(() => {
+      reviewing = undefined;
+    });
+    return reviewing;
+  });
   createTypedHandler(
     settingsContracts.acknowledgeSubscriptionConnection,
     async () => acknowledgeSubscriptionConnection(),

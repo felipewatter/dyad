@@ -16,7 +16,28 @@ export const ProviderApiKeyValidationProviderSchema = z.enum([
  * Settings contracts define the IPC interface for user settings.
  * These are the simplest endpoints - no complex input, just get/set operations.
  */
+const BackupFileState = z.enum([
+  "verified",
+  "mismatch",
+  "omitted",
+  "unavailable",
+]);
 export const settingsContracts = {
+  reviewBackups: defineContract({
+    channel: "settings:review-backups",
+    input: z.void(),
+    output: z.object({
+      available: z.boolean(),
+      limited: z.boolean(),
+      rows: z.array(
+        z.object({
+          timestamp: z.string().nullable(),
+          settings: BackupFileState,
+          database: BackupFileState,
+        }),
+      ),
+    }),
+  }),
   getCodexSubscriptionStatus: defineContract({
     channel: "codex-subscription:status",
     input: z.void(),

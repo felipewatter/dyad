@@ -68,6 +68,7 @@ export const SETTING_IDS = {
   enableGitlabPublishing: "setting-enable-gitlab-publishing",
   enableTestRunInPreview: "setting-enable-test-run-in-preview",
   enableWorktreeIsolation: "setting-enable-worktree-isolation",
+  backupReview: "setting-backup-review",
   reset: "setting-reset",
 } as const;
 
@@ -491,6 +492,14 @@ export const SETTINGS_SEARCH_INDEX: SearchableSettingItem[] = [
       "security",
       "native",
     ],
+    sectionId: SECTION_IDS.advanced,
+    sectionLabel: "Advanced",
+  },
+  {
+    id: SETTING_IDS.backupReview,
+    label: "Review local backups",
+    description: "Verify saved settings and database checksums before recovery",
+    keywords: ["backup", "recovery", "restore", "integrity"],
     sectionId: SECTION_IDS.advanced,
     sectionLabel: "Advanced",
   },

@@ -1,3 +1,4 @@
+import { BackupReview } from "@/components/settings/BackupReview";
 import { ShellExperimentSwitch } from "@/components/ShellExperimentSwitch";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTheme } from "../contexts/ThemeContext";
@@ -412,6 +413,7 @@ export default function SettingsPage() {
             <RunTypeScriptForWholeProjectSwitch />
 
             <SubagentSettings />
+            <BackupReview />
           </SettingsSection>
 
           <SettingsSection
