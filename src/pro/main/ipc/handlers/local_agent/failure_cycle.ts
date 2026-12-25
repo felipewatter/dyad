@@ -16,6 +16,22 @@ const reads = new Set(["read_file", "list_files", "code_search"]);
 export const cycleWarning =
   "The same tool failures repeated. Review the last error and try a different approach before retrying.";
 
+// Stable key ordering prevents a reordered JSON object from hiding the
+// same retry. Array order, literal strings and scalar types remain significant.
+function canonicalInput(value: unknown, depth = 0): unknown {
+  if (depth > 24) throw Error("Deep input");
+  if (Array.isArray(value))
+    return value.map((item) => canonicalInput(item, depth + 1));
+  if (value !== null && typeof value === "object") {
+    const fields = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(fields)
+        .sort()
+        .map((k) => [k, canonicalInput(fields[k], depth + 1)]),
+    );
+  }
+  return value;
+}
 export function createFailureCycleMonitor() {
   const recent: string[] = [];
   let warned = false;
@@ -62,6 +78,7 @@ export function createFailureCycleMonitor() {
           pause = false;
           continue;
         }
+        args = JSON.stringify(canonicalInput(JSON.parse(args)));
       } catch {
         reset();
         pause = false;
@@ -88,10 +105,10 @@ export function createFailureCycleMonitor() {
         }
       }
       recent.push(signature);
-      if (recent.length > 9) recent.shift();
+      if (recent.length > 12) recent.shift();
     }
     if (warned) return pause ? "pause" : false;
-    for (const period of [1, 2, 3]) {
+    for (const period of [1, 2, 3, 4]) {
       const tail = recent.slice(-3 * period);
       if (
         tail.length === 3 * period &&

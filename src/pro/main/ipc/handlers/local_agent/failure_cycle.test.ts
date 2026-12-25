@@ -84,3 +84,31 @@ it("discards partial escalation when a new attempt starts", () => {
   expect(monitor([changed])).toBe("warn");
   expect(monitor([changed])).toBe("pause");
 });
+it("recognizes reordered object keys but keeps ordered inputs distinct", () => {
+  const monitor = createFailureCycleMonitor();
+  const step = fail("run_tests"),
+    a = { ...step, input: { files: ["a", "b"], options: { x: 1, y: 2 } } },
+    b = { ...step, input: { options: { y: 2, x: 1 }, files: ["a", "b"] } };
+  expect(monitor([a, b, a])).toBe("warn");
+  expect(monitor([{ ...a, input: { ...a.input, files: ["b", "a"] } }])).toBe(
+    false,
+  );
+  expect(monitor([b, a, b])).toBe("warn");
+  expect(monitor([a])).toBe("pause");
+});
+it("requires another whole four-action cycle after warning", () => {
+  const monitor = createFailureCycleMonitor();
+  const cycle = ["write_file", "run_build", "search_replace", "run_tests"].map(
+    (t) => fail(t),
+  );
+  expect(monitor([...cycle, ...cycle, ...cycle])).toBe("warn");
+  expect(monitor(cycle.slice(0, 3))).toBe(false);
+  expect(monitor(cycle.slice(3))).toBe("pause");
+});
+it("treats very deep or oversized inputs as unknown", () => {
+  const monitor = createFailureCycleMonitor();
+  let obj: unknown = "item";
+  for (let i = 0; i < 30; i++) obj = { item: obj };
+  for (const input of [obj, { path: "a".repeat(8193) }])
+    expect(monitor(Array(4).fill({ ...fail("run_tests"), input }))).toBe(false);
+});
