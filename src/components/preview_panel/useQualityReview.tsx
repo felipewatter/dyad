@@ -29,6 +29,9 @@ const Result = z.object({
     duplicateId: count,
     brokenLabel: count,
     positiveTab: count,
+    smallTargets: count,
+    clippedTargets: count,
+    unknownTargets: count,
     clickOnly: count,
     link: count,
     overflow: dimension,
@@ -165,6 +168,22 @@ export function useQualityReview(
                 </li>
                 <li>
                   Unmeasured text elements · {report.counts.contrastUnknown}
+                </li>
+                <li>
+                  Controls below 24 CSS pixels in either dimension ·{" "}
+                  {report.counts.smallTargets}
+                </li>
+                <li>
+                  Controls beyond the horizontal viewport ·{" "}
+                  {report.counts.clippedTargets}
+                </li>
+                <li>
+                  Controls without measurable geometry ·{" "}
+                  {report.counts.unknownTargets}
+                </li>
+                <li>
+                  Check spacing, scrolling and inline link exceptions manually
+                  at each viewport.
                 </li>
                 <li>Positive tab order values · {report.counts.positiveTab}</li>
                 <li>Repeated visible IDs · {report.counts.duplicateId}</li>

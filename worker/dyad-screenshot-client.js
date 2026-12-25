@@ -253,6 +253,9 @@
       duplicateId: 0,
       brokenLabel: 0,
       positiveTab: 0,
+      smallTargets: 0,
+      clippedTargets: 0,
+      unknownTargets: 0,
       clickOnly: 0,
       link: 0,
     };
@@ -267,6 +270,29 @@
       scanned++;
       if (node.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
       contrastHint(node, counts);
+      if (
+        node.matches(
+          'button:not(:disabled),input:not([type="hidden"]):not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[role="button"]',
+        ) &&
+        !node.matches('[aria-disabled="true"],:disabled')
+      ) {
+        const box = node.getBoundingClientRect();
+        if (
+          !Number.isFinite(box.width) ||
+          !Number.isFinite(box.height) ||
+          box.width <= 0 ||
+          box.height <= 0
+        )
+          counts.unknownTargets++;
+        else {
+          if (box.width < 24 || box.height < 24) counts.smallTargets++;
+          if (
+            window.innerWidth > 0 &&
+            (box.left < 0 || box.right > window.innerWidth)
+          )
+            counts.clippedTargets++;
+        }
+      }
       if (node.id) {
         if (seenIds.has(node.id)) counts.duplicateId++;
         seenIds.add(node.id);

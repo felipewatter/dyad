@@ -42,6 +42,9 @@ it("counts likely issues without returning text, form data or element identifier
     duplicateId: 0,
     brokenLabel: 0,
     positiveTab: 0,
+    smallTargets: 0,
+    clippedTargets: 0,
+    unknownTargets: 4,
     clickOnly: 0,
     link: 0,
     button: 1,
@@ -175,4 +178,27 @@ it("bounds style lookups for text-heavy views", () => {
   const result = inspect("<p>text</p>".repeat(400), get);
   expect(get).toHaveBeenCalledTimes(300);
   expect(result.counts.contrastUnknown).toBe(400);
+});
+
+it("distinguishes small and offscreen controls and omits disabled and hidden targets", () => {
+  const spy = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
+      const left = this.tagName === "A" ? 380 : 10;
+      const size = this.tagName === "BUTTON" ? 23 : 24;
+      return { left, right: left + size, width: size, height: size } as DOMRect;
+    });
+  try {
+    const report = inspect(
+      '<button>Private</button><a href="/private">Go</a><button disabled>Skip</button><button hidden>Skip</button><input>',
+    );
+    expect(report.counts).toMatchObject({
+      smallTargets: 1,
+      clippedTargets: 1,
+      unknownTargets: 0,
+    });
+    expect(JSON.stringify(report)).not.toMatch(/private/i);
+  } finally {
+    spy.mockRestore();
+  }
 });
