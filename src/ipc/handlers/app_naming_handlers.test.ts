@@ -139,6 +139,8 @@ vi.mock("@/ipc/utils/neon_test_branch", async (importOriginal) => {
 });
 
 import { registerAppHandlers } from "./app_handlers";
+import { gitService } from "../services/git_service";
+import * as fileUtils from "../utils/file_utils";
 import { registerImportHandlers } from "./import_handlers";
 import { firstPromptCreationRegistry } from "../services/first_prompt_creation_service";
 import { queryInvalidationBus } from "@/window_infrastructure/main/query_invalidation_bus";
@@ -616,6 +618,71 @@ describe("app naming handlers", () => {
       ).rejects.toMatchObject({
         message: expect.stringContaining("already exists"),
       });
+    });
+
+    it.each(["copy", "git", "app", "chat"])(
+      "rolls back a failure during %s and permits a clean retry",
+      async (failure) => {
+        const source = makeSourceDir();
+        const request = { appName: "Test import", path: source };
+        const destination = path.join(TEMP_BASE, "test-import");
+        const copy = vi.spyOn(fileUtils, "copyDirectoryRecursive");
+        if (failure === "copy")
+          copy.mockImplementationOnce(async (_source, target) => {
+            fs.mkdirSync(target, { recursive: true });
+            fs.writeFileSync(path.join(target, "partial"), "incomplete");
+            throw new Error("copy failed");
+          });
+        if (failure === "git")
+          vi.mocked(gitService.initRepoWithInitialCommit).mockRejectedValueOnce(
+            new Error("git failed"),
+          );
+        if (failure === "app" || failure === "chat") {
+          const table = failure === "app" ? "apps" : "chats";
+          harness.db.$client.exec(
+            "CREATE TRIGGER fail_import BEFORE INSERT ON " +
+              table +
+              " BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+          );
+        }
+        try {
+          await expect(
+            invokeImportHandler("import-app", request),
+          ).rejects.toThrow();
+          expect(harness.db.select().from(apps).all()).toHaveLength(0);
+          expect(harness.db.select().from(chats).all()).toHaveLength(0);
+          expect(fs.existsSync(destination)).toBe(false);
+          expect(fs.readFileSync(path.join(source, "index.ts"), "utf8")).toBe(
+            "// app",
+          );
+        } finally {
+          copy.mockRestore();
+          harness.db.$client.exec("DROP TRIGGER IF EXISTS fail_import");
+        }
+        await invokeImportHandler("import-app", request);
+        expect(harness.db.select().from(apps).all()).toMatchObject([
+          { path: "test-import" },
+        ]);
+        expect(harness.db.select().from(chats).all()).toHaveLength(1);
+      },
+    );
+
+    it("does not remove an in-place source if registration fails", async () => {
+      const source = makeSourceDir();
+      harness.db.$client.exec(
+        "CREATE TRIGGER fail_chat BEFORE INSERT ON chats BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+      );
+      await expect(
+        invokeImportHandler("import-app", {
+          appName: "Test",
+          path: source,
+          skipCopy: true,
+        }),
+      ).rejects.toThrow();
+      expect(fs.readFileSync(path.join(source, "index.ts"), "utf8")).toBe(
+        "// app",
+      );
+      expect(harness.db.select().from(apps).all()).toHaveLength(0);
     });
   });
 
