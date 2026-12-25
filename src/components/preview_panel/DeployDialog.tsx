@@ -540,6 +540,19 @@ function useDismissGithubBanner({
   }, [dispatch]);
 }
 
+async function checkLocalRevision(appId: number) {
+  const revision = await cleanRevision(appId);
+  const result = await ipc.misc.checkProblems({ appId: appId });
+  if (result.outcome !== "passed" || result.problems.length) {
+    throw new Error(
+      result.outcome === "errors"
+        ? "TypeScript errors found. Review Problems and retry."
+        : "TypeScript check incomplete. Review Problems and retry.",
+    );
+  }
+  return cleanRevision(appId, revision);
+}
+
 function GithubStep({
   app,
   onComplete,
@@ -558,10 +571,16 @@ function GithubStep({
     queryFn: () => ipc.git.getUncommittedFiles({ appId: app.id }),
     staleTime: 0,
   });
+  const [requireCheck, setRequireCheck] = useState(false);
   const sync = useMutation({
     mutationFn: async () => {
       if (!(await commit())) return;
+      const checked = requireCheck
+        ? await checkLocalRevision(app.id)
+        : undefined;
+      if (!mounted.current) return;
       await dismissBanner();
+      if (checked) await cleanRevision(app.id, checked);
       if (!mounted.current) return;
       const receipt = await dispatch({
         type: "OP_REQUESTED",
@@ -575,8 +594,14 @@ function GithubStep({
     onSettled: () => files.refetch(),
   });
   const verify = useMutation({
-    mutationFn: () =>
-      ipc.github.verifyConnection({ appId: app.id, requireSynced: true }),
+    mutationFn: async () => {
+      const checked = requireCheck
+        ? await checkLocalRevision(app.id)
+        : undefined;
+      if (!mounted.current) return;
+      await ipc.github.verifyConnection({ appId: app.id, requireSynced: true });
+      if (checked) await cleanRevision(app.id, checked);
+    },
     onSuccess: () => {
       if (mounted.current) onComplete();
     },
@@ -585,6 +610,24 @@ function GithubStep({
   return (
     <div className="space-y-4">
       <GitHubConnector appId={app.id} folderName={app.name} expanded />
+      <label className="block text-sm">
+        <input
+          type="checkbox"
+          checked={requireCheck}
+          disabled={
+            sync.isPending || verify.isPending || projection.isOperationInFlight
+          }
+          onChange={(e) => setRequireCheck(e.target.checked)}
+        />{" "}
+        Check TypeScript before this wizard syncs or continues
+      </label>
+      {requireCheck && (
+        <p className="text-xs">
+          Checks the committed version after any local commit. A failed check
+          keeps that commit local. Separate connector actions are outside this
+          check.
+        </p>
+      )}
       {!!files.data?.length && (
         <div className="space-y-2">
           <p className="text-sm">
@@ -920,16 +963,7 @@ function HostedDeploy({
   }
   const quality = useMutation({
     mutationFn: async () => {
-      const revision = await cleanRevision(app.id);
-      const result = await ipc.misc.checkProblems({ appId: app.id });
-      if (result.outcome !== "passed" || result.problems.length) {
-        throw new Error(
-          result.outcome === "errors"
-            ? "TypeScript errors found. Review Problems and retry."
-            : "TypeScript check incomplete. Review Problems and retry.",
-        );
-      }
-      return cleanRevision(app.id, revision);
+      return checkLocalRevision(app.id);
     },
   });
   const [databaseVerified, setDatabaseVerified] = useState(false);

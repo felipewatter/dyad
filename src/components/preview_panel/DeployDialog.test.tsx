@@ -2088,3 +2088,42 @@ describe("saved hosted check preference", () => {
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 });
+describe("first deployment local validation", () => {
+  async function open() {
+    h.app.neonActiveBranchId = "prod";
+    h.files.mockResolvedValue([]);
+    h.revision.mockResolvedValue({ commitHash: "a".repeat(40) });
+    mount();
+    await continueDatabase();
+    fireEvent.click(
+      screen.getByLabelText(/Check TypeScript before this wizard/),
+    );
+  }
+  it("stops before contacting GitHub on a failed check", async () => {
+    h.problems.mockResolvedValue({ outcome: "errors", problems: [] });
+    await open();
+    fireEvent.click(button("Continue to deployment"));
+    await screen.findByText(/Review Problems and retry/);
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(screen.queryByText("Vercel setup controls")).toBeNull();
+  });
+  it("rechecks the local version after GitHub verification", async () => {
+    h.problems.mockResolvedValue({ outcome: "passed", problems: [] });
+    await open();
+    h.revision
+      .mockResolvedValueOnce({ commitHash: "a".repeat(40) })
+      .mockResolvedValueOnce({ commitHash: "a".repeat(40) })
+      .mockResolvedValueOnce({ commitHash: "b".repeat(40) });
+    fireEvent.click(button("Continue to deployment"));
+    await screen.findByText(/unchanged, committed app/);
+    expect(h.verify).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Vercel setup controls")).toBeNull();
+  });
+  it("continues when the check passes on the same clean revision", async () => {
+    h.problems.mockResolvedValue({ outcome: "passed", problems: [] });
+    await open();
+    fireEvent.click(button("Continue to deployment"));
+    await screen.findByText("Vercel setup controls");
+    expect(h.problems).toHaveBeenCalledTimes(1);
+  });
+});
