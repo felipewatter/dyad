@@ -689,6 +689,7 @@ const BaseUserSettingsFields = {
   enableCodeExplorer: z.boolean().optional(),
   runTypeScriptForWholeProject: z.boolean().optional(),
   enableMultiWindow: z.boolean().optional(),
+  skipGithubStartupAppIds: z.array(z.number().int().positive()).optional(),
   checkGithubUpdatesOnStartup: z.boolean().optional(),
   enableNeonBranchProtection: z.boolean().optional(),
   enableClaudeCodeSubscription: z.boolean().optional(),

@@ -146,3 +146,16 @@ it.each(["dirty", "mismatch", "busy"])(
     ).toBe(expected);
   },
 );
+it("skips excluded apps only at startup without treating them as failed checks", async () => {
+  const ids: number[] = [];
+  const q = new ProjectChecks(list, async (p) => {
+    ids.push(p.appId);
+    return "current";
+  });
+  expect(q.request("startup", [1]).rows[0].state).toBe("skipped");
+  await vi.waitFor(() => expect(q.request("status").running).toBe(false));
+  expect(ids).toEqual([2]);
+  expect(q.request("status").canRetry).toBe(false);
+  q.request("start", [1]);
+  await vi.waitFor(() => expect(ids).toEqual([2, 1, 2]));
+});

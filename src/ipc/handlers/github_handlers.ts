@@ -1619,6 +1619,7 @@ export function registerGithubHandlers() {
       action === "startup" && !readSettings().checkGithubUpdatesOnStartup
         ? "status"
         : action,
+      action === "startup" ? readSettings().skipGithubStartupAppIds : undefined,
     ),
   );
   createTypedHandler(githubContracts.verifyConnection, (_, params) =>

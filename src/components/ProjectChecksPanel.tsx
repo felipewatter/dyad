@@ -41,6 +41,7 @@ export function ProjectChecksPanel() {
       clearTimeout(timer.current);
     };
   }, [refresh]);
+  const excluded = settings?.skipGithubStartupAppIds ?? [];
   const rows = data?.rows ?? [];
   const done = rows.filter(
     (r) => r.state !== "waiting" && r.state !== "checking",
@@ -125,6 +126,20 @@ export function ProjectChecksPanel() {
               <div className="text-xs">
                 {r.owner}/{r.repo} · {r.branch}
               </div>
+              <button
+                className="mr-2 text-xs underline"
+                type="button"
+                disabled={!settings || data?.running}
+                onClick={() =>
+                  void updateSettings({
+                    skipGithubStartupAppIds: excluded.includes(r.appId)
+                      ? excluded.filter((id) => id !== r.appId)
+                      : [...excluded, r.appId],
+                  }).catch(() => setError(true))
+                }
+              >
+                {excluded.includes(r.appId) ? t("include") : t("exclude")}
+              </button>
               {r.state === "behind" && (
                 <Button
                   type="button"

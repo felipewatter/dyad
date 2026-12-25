@@ -162,6 +162,7 @@ const CheckRow = z.object({
     "busy",
     "mismatch",
     "unavailable",
+    "skipped",
     "cancelled",
   ]),
   checkedAt: z.number().optional(),

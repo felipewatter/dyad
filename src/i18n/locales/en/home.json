@@ -1,5 +1,8 @@
 {
   "projectChecks": {
+    "skipped": "Skipped",
+    "include": "Include at startup",
+    "exclude": "Skip at startup",
     "open": "Open project",
     "incoming": "Show only projects behind",
     "title": "GitHub updates",

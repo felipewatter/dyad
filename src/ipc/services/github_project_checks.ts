@@ -6,7 +6,7 @@ type Project = Pick<
 >;
 type Outcome = Exclude<
   ProjectCheck["state"],
-  "waiting" | "checking" | "cancelled"
+  "waiting" | "checking" | "cancelled" | "skipped"
 >;
 const retryable = new Set([
   "busy",
@@ -29,7 +29,7 @@ export class ProjectChecks {
       signal: AbortSignal,
     ) => Promise<Outcome>,
   ) {}
-  request(action: ProjectCheckAction) {
+  request(action: ProjectCheckAction, excluded: readonly number[] = []) {
     if (action === "cancel") this.active?.abort();
     if (
       !this.active &&
@@ -42,6 +42,7 @@ export class ProjectChecks {
         this.rows.filter((r) => retryable.has(r.state)).map((r) => r.appId),
       );
       const projects = this.list();
+      const skipped = new Set(action === "startup" ? excluded : []);
       const previous = new Map(this.rows.map((r) => [r.appId, r]));
       this.rows = projects.flatMap<ProjectCheck>((p) => {
         const old = previous.get(p.appId);
@@ -54,7 +55,7 @@ export class ProjectChecks {
         return [
           {
             ...p,
-            state: "waiting",
+            state: skipped.has(p.appId) ? "skipped" : "waiting",
             checkedAt: same ? old.checkedAt : undefined,
           },
         ];

@@ -1,5 +1,8 @@
 {
   "projectChecks": {
+    "skipped": "Atlandı",
+    "include": "Başlangıçta dahil et",
+    "exclude": "Başlangıçta atla",
     "open": "Projeyi aç",
     "incoming": "Yalnızca gerideki projeleri göster",
     "title": "GitHub güncellemeleri",

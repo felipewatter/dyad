@@ -1,5 +1,8 @@
 {
   "projectChecks": {
+    "skipped": "已跳过",
+    "include": "启动时包含",
+    "exclude": "启动时跳过",
     "open": "打开项目",
     "incoming": "仅显示落后的项目",
     "title": "GitHub 更新",

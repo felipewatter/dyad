@@ -1,5 +1,8 @@
 {
   "projectChecks": {
+    "skipped": "건너뜀",
+    "include": "시작 시 포함",
+    "exclude": "시작 시 건너뛰기",
     "open": "프로젝트 열기",
     "incoming": "뒤처진 프로젝트만 보기",
     "title": "GitHub 업데이트",

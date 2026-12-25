@@ -66,6 +66,8 @@ it("filters incoming changes and opens only the selected project without syncing
     fireEvent.click(await screen.findByText("incoming (1)"));
     expect(screen.queryByText("Two")).toBeNull();
     const count = request.mock.calls.length;
+    fireEvent.click(screen.getByText("exclude"));
+    expect(save).toHaveBeenCalledWith({ skipGithubStartupAppIds: [7] });
     fireEvent.click(screen.getByText("open"));
     expect(openApp).toHaveBeenCalledWith(7);
     expect(request.mock.calls.length).toBe(count);

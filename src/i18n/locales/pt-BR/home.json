@@ -1,5 +1,8 @@
 {
   "projectChecks": {
+    "skipped": "Ignorado",
+    "include": "Incluir ao iniciar",
+    "exclude": "Ignorar ao iniciar",
     "open": "Abrir projeto",
     "incoming": "Mostrar apenas projetos atrasados",
     "title": "Atualizações do GitHub",
