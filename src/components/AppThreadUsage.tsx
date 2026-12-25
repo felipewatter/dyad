@@ -12,11 +12,15 @@ function cell(value: string) {
 }
 
 export function usageCsv(rows: Usage[], days: number) {
+  const grouped = rows.some((r) => r.chatId !== undefined);
   return [
-    "window_days,provider,model,persona,threads,missing_usage,reported_input_tokens,reported_output_tokens",
+    "window_days," +
+      (grouped ? "chat_id," : "") +
+      "provider,model,persona,threads,missing_usage,reported_input_tokens,reported_output_tokens",
     ...rows.map((r) =>
       [
         days,
+        ...(grouped ? [r.chatId ?? ""] : []),
         cell(r.provider),
         cell(r.model),
         cell(r.persona),
@@ -129,9 +133,12 @@ function Breakdown({
   const [filter, setFilter] = useState("");
   const [threshold, setThreshold] = useState("");
   const rows = data.filter((r) =>
-    [r.provider, r.model, r.persona].some((s) =>
-      s.toLowerCase().includes(filter.trim().toLowerCase()),
-    ),
+    [
+      r.provider,
+      r.model,
+      r.persona,
+      r.chatId === undefined ? "" : "chat #" + r.chatId,
+    ].some((s) => s.toLowerCase().includes(filter.trim().toLowerCase())),
   );
   const totals = rows.reduce(
     (sum, r) => ({
@@ -158,7 +165,8 @@ function Breakdown({
     <div className="mt-2 space-y-2">
       <ProjectWarning appId={appId} days={days} data={data} />
       <label className="block">
-        Filter by provider, model or role{" "}
+        Filter by provider, model or role
+        {data[0]?.chatId !== undefined && " or chat number"}{" "}
         <input
           type="search"
           className="rounded border px-1"
@@ -203,10 +211,11 @@ function Breakdown({
           <ul className="divide-y max-h-64 overflow-y-auto scrollbar-on-hover">
             {rows.map((r) => (
               <li
-                key={JSON.stringify([r.provider, r.model, r.persona])}
+                key={JSON.stringify([r.provider, r.model, r.persona, r.chatId])}
                 className="py-2 break-words"
               >
                 <strong>
+                  {r.chatId !== undefined && "Chat #" + r.chatId + " · "}
                   {r.provider} · {r.model} · {r.persona}
                 </strong>
                 <p>
@@ -230,9 +239,15 @@ function Breakdown({
 export function AppThreadUsage({ appId }: { appId: number }) {
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState<1 | 7 | 30>(7);
+  const [byChat, setByChat] = useState(false);
   const query = useQuery({
-    queryKey: ["app-thread-usage", appId, days],
-    queryFn: () => ipc.chat.appThreadUsage({ appId, days }),
+    queryKey: ["app-thread-usage", appId, days, byChat],
+    queryFn: () =>
+      ipc.chat.appThreadUsage({
+        appId,
+        days,
+        ...(byChat ? { byChat: true } : {}),
+      }),
     enabled: open,
     retry: false,
     refetchOnWindowFocus: false,
@@ -259,6 +274,14 @@ export function AppThreadUsage({ appId }: { appId: number }) {
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
         </select>
+        <label>
+          <input
+            type="checkbox"
+            checked={byChat}
+            onChange={(e) => setByChat(e.target.checked)}
+          />{" "}
+          Group by chat
+        </label>
         <Button
           size="sm"
           variant="outline"
@@ -274,7 +297,7 @@ export function AppThreadUsage({ appId }: { appId: number }) {
         <p role="status">Loading…</p>
       ) : query.data?.length ? (
         <Breakdown
-          key={JSON.stringify([appId, days])}
+          key={JSON.stringify([appId, days, byChat])}
           appId={appId}
           data={query.data}
           days={days}

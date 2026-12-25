@@ -128,11 +128,12 @@ export function registerChatHandlers() {
   // messages.maxTokensUsed measures context pressure and cannot be summed.
   createTypedHandler(
     chatContracts.appThreadUsage,
-    async (_, { appId, days }) => {
+    async (_, { appId, days, byChat }) => {
       const since = new Date(Date.now() - days * 86400000);
       const t = agentThreads;
       return db
         .select({
+          ...(byChat ? { chatId: t.chatId } : {}),
           provider: t.provider,
           model: t.model,
           persona: t.persona,
@@ -144,8 +145,8 @@ export function registerChatHandlers() {
         .from(t)
         .innerJoin(chats, eq(t.chatId, chats.id))
         .where(and(eq(chats.appId, appId), gte(t.createdAt, since)))
-        .groupBy(t.provider, t.model, t.persona)
-        .orderBy(t.provider, t.model, t.persona);
+        .groupBy(t.provider, t.model, t.persona, ...(byChat ? [t.chatId] : []))
+        .orderBy(t.provider, t.model, t.persona, ...(byChat ? [t.chatId] : []));
     },
   );
   const assertClaudeExperiment = () => {

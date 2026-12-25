@@ -127,3 +127,41 @@ it("persists project warnings across refresh, isolated from filters and period",
     usage.mockReset();
   }
 });
+it("splits identical model rows by chat on request and filters the export", async () => {
+  const client = new QueryClient();
+  const split = [
+    { ...row, chatId: 41 },
+    { ...row, chatId: 52 },
+  ];
+  usage.mockResolvedValueOnce([row]).mockResolvedValueOnce(split);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <AppThreadUsage appId={15} />
+    </QueryClientProvider>,
+  );
+  try {
+    fireEvent.click(screen.getByText("Subagent usage"));
+    await screen.findByText(/230 · Coverage/);
+    fireEvent.click(screen.getByLabelText("Group by chat"));
+    await screen.findByText(/Chat #41/);
+    expect(usage).toHaveBeenLastCalledWith({
+      appId: 15,
+      days: 7,
+      byChat: true,
+    });
+    screen.getByText(/460 · Coverage/);
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "#52" },
+    });
+    expect(screen.queryByText(/Chat #41/)).toBeNull();
+    screen.getByText(/230 · Coverage/);
+    expect(usageCsv(split.slice(1), 7).split("\r\n")).toEqual([
+      expect.stringContaining("window_days,chat_id,provider"),
+      '7,52,"Vendor","rapid","reader",2,1,200,30',
+    ]);
+  } finally {
+    view.unmount();
+    client.clear();
+    usage.mockReset();
+  }
+});

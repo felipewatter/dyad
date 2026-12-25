@@ -144,6 +144,7 @@ describe("registerChatHandlers", () => {
       appId: one.appId,
       days: 7,
     });
+    if (!Array.isArray(rows)) throw new Error("Expected usage rows");
     expect(rows).toEqual([
       {
         provider: "provider",
@@ -163,6 +164,25 @@ describe("registerChatHandlers", () => {
         input: 10,
         output: 3,
       },
+    ]);
+    const second = Number(
+      harness.db.insert(chats).values({ appId: one.appId }).run()
+        .lastInsertRowid,
+    );
+    harness.db
+      .insert(agentThreads)
+      .values({ ...row, id: "f", chatId: second })
+      .run();
+    expect(
+      await harness.invokeHandler("chat:app-thread-usage", {
+        appId: one.appId,
+        days: 7,
+        byChat: true,
+      }),
+    ).toEqual([
+      { chatId: one.chatId, ...rows[0] },
+      { chatId: second, ...rows[1], provider: "provider" },
+      { chatId: one.chatId, ...rows[1] },
     ]);
   });
 

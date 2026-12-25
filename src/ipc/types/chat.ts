@@ -384,10 +384,12 @@ export const chatContracts = {
     channel: "chat:app-thread-usage",
     input: z.object({
       appId: z.number().int().positive(),
+      byChat: z.boolean().optional(),
       days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
     }),
     output: z.array(
       z.object({
+        chatId: z.number().int().positive().optional(),
         provider: z.string(),
         model: z.string(),
         persona: z.string(),
