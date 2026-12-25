@@ -95,3 +95,35 @@ it("filters totals, coverage and threshold together", async () => {
     client.clear();
   }
 });
+it("persists project warnings across refresh, isolated from filters and period", async () => {
+  const client = new QueryClient();
+  usage.mockResolvedValue([row, { ...row, model: "deep", input: 100 }]);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <AppThreadUsage appId={26} />
+    </QueryClientProvider>,
+  );
+  try {
+    fireEvent.click(screen.getByText("Subagent usage"));
+    fireEvent.change(await screen.findByLabelText(/Project token warning/), {
+      target: { value: "300" },
+    });
+    fireEvent.click(screen.getByText("Save on this device"));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "other" },
+    });
+    screen.getByText(/Project limit reached/);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "1" } });
+    await screen.findByLabelText(/warning \(1d\)/);
+    expect(screen.queryByText(/Project limit reached/)).toBeNull();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "7" } });
+    await screen.findByText(/Project limit reached/);
+    fireEvent.click(screen.getByText("Clear project warning"));
+    expect(screen.queryByText(/Project limit reached/)).toBeNull();
+  } finally {
+    view.unmount();
+    client.clear();
+    localStorage.clear();
+    usage.mockReset();
+  }
+});

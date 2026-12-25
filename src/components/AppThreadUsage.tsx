@@ -29,7 +29,103 @@ export function usageCsv(rows: Usage[], days: number) {
   ].join("\r\n");
 }
 
-function Breakdown({ data, days }: { data: Usage[]; days: number }) {
+function ProjectWarning({
+  appId,
+  days,
+  data,
+}: {
+  appId: number;
+  days: number;
+  data: Usage[];
+}) {
+  const key = "dyad:thread-warning:v1:" + appId + ":" + days;
+  const valid = (v: string) =>
+    /^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v));
+  const [saved, setSaved] = useState<string | null>(() => {
+    try {
+      const v = localStorage.getItem(key);
+      if (v === null) return "";
+      if (valid(v)) return v;
+    } catch {
+      /* unavailable */
+    }
+    return null;
+  });
+  const [draft, setDraft] = useState(saved ?? "");
+  const [failed, setFailed] = useState(false);
+  const recorded = data.filter((r) => r.threads > r.missing);
+  const missing = data.some((r) => r.missing > 0);
+  const total = recorded.reduce((s, r) => s + r.input + r.output, 0);
+  function save(v: string) {
+    try {
+      if (v === "") localStorage.removeItem(key);
+      else if (valid(v)) localStorage.setItem(key, v);
+      else return;
+      setSaved(v);
+      setDraft(v);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded border p-2">
+      <label>
+        Project token warning ({days}d){" "}
+        <input
+          type="number"
+          min="1"
+          step="1"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      </label>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!valid(draft) || draft === saved}
+        onClick={() => save(draft)}
+      >
+        Save on this device
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={saved === ""}
+        onClick={() => save("")}
+      >
+        Clear project warning
+      </Button>
+      {(failed || saved === null) && (
+        <p role="alert">Project warning storage unavailable or invalid.</p>
+      )}
+      {saved && (
+        <p role="status">
+          All models · {recorded.length ? total.toLocaleString() : "Unknown"} /{" "}
+          {Number(saved).toLocaleString()} reported tokens ·{" "}
+          {total >= Number(saved)
+            ? "Project limit reached"
+            : missing
+              ? "Incomplete data"
+              : total >= Number(saved) * 0.8
+                ? "Approaching project limit"
+                : "Below limit"}
+          . {missing && "Some usage is unknown. "}Advisory only. Requests
+          continue.
+        </p>
+      )}
+    </div>
+  );
+}
+function Breakdown({
+  data,
+  days,
+  appId,
+}: {
+  data: Usage[];
+  days: number;
+  appId: number;
+}) {
   const [filter, setFilter] = useState("");
   const [threshold, setThreshold] = useState("");
   const rows = data.filter((r) =>
@@ -60,6 +156,7 @@ function Breakdown({ data, days }: { data: Usage[]; days: number }) {
   }
   return (
     <div className="mt-2 space-y-2">
+      <ProjectWarning appId={appId} days={days} data={data} />
       <label className="block">
         Filter by provider, model or role{" "}
         <input
@@ -178,6 +275,7 @@ export function AppThreadUsage({ appId }: { appId: number }) {
       ) : query.data?.length ? (
         <Breakdown
           key={JSON.stringify([appId, days])}
+          appId={appId}
           data={query.data}
           days={days}
         />
