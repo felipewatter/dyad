@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "라벨",
+    "priority": "우선순위",
+    "high": "높음",
+    "normal": "보통",
+    "low": "낮음",
+    "tags": "태그 (쉼표로 구분)",
+    "saveLabels": "이 기기에 저장",
+    "labelsFailed": "저장할 수 없습니다. 각 32자 이내의 태그를 최대 8개까지 사용하세요.",
     "freshness": "확인 시점",
     "recentChecks": "모두 24시간 이내",
     "unchecked": "확인 누락",

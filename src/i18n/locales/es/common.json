@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "Etiquetas",
+    "priority": "Prioridad",
+    "high": "Alta",
+    "normal": "Normal",
+    "low": "Baja",
+    "tags": "Etiquetas separadas por comas",
+    "saveLabels": "Guardar en este dispositivo",
+    "labelsFailed": "No se pudo guardar. Usa hasta 8 etiquetas de 32 caracteres cada una.",
     "freshness": "Antigüedad",
     "recentChecks": "Todas hace menos de 24h",
     "unchecked": "Sin comprobar o parcial",

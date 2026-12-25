@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "Etiketler",
+    "priority": "Öncelik",
+    "high": "Yüksek",
+    "normal": "Normal",
+    "low": "Düşük",
+    "tags": "Virgülle ayrılmış etiketler",
+    "saveLabels": "Bu cihazda kaydet",
+    "labelsFailed": "Kaydedilemedi. Her biri en fazla 32 karakter olan 8 etiket kullanın.",
     "freshness": "Kontrol yaşı",
     "recentChecks": "Tümü son 24 saat",
     "unchecked": "Eksik kontrol",

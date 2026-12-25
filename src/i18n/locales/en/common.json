@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "Labels",
+    "priority": "Priority",
+    "high": "High",
+    "normal": "Normal",
+    "low": "Low",
+    "tags": "Tags (comma-separated)",
+    "saveLabels": "Save locally",
+    "labelsFailed": "Cannot save. Use up to 8 tags of 32 characters each.",
     "freshness": "Check age",
     "recentChecks": "All checks under 24h",
     "unchecked": "No or partial checks",

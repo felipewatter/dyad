@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "Étiquettes",
+    "priority": "Priorité",
+    "high": "Haute",
+    "normal": "Normale",
+    "low": "Basse",
+    "tags": "Étiquettes séparées par des virgules",
+    "saveLabels": "Enregistrer localement",
+    "labelsFailed": "Échec de l’enregistrement. Utilisez jusqu’à 8 étiquettes de 32 caractères chacune.",
     "freshness": "Ancienneté",
     "recentChecks": "Toutes depuis moins de 24 h",
     "unchecked": "Aucune ou partielle",

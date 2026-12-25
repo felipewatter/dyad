@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "Etiquetas",
+    "priority": "Prioridade",
+    "high": "Alta",
+    "normal": "Normal",
+    "low": "Baixa",
+    "tags": "Etiquetas separadas por vírgula",
+    "saveLabels": "Salvar neste dispositivo",
+    "labelsFailed": "Não foi possível salvar. Use até 8 etiquetas com 32 caracteres cada.",
     "freshness": "Idade da verificação",
     "recentChecks": "Todas há menos de 24h",
     "unchecked": "Sem verificação ou parcial",

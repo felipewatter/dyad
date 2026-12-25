@@ -212,3 +212,44 @@ it("filters stale linked observations without fetching or carrying results to a 
   expect(screen.queryByText("Beta")).toBeNull();
   screen.getByText("Alpha");
 });
+it("keeps priority and searchable tags on this device across reopen", () => {
+  const first = render(<Portfolio close={vi.fn()} />);
+  const change = (name: string, value: string) =>
+    fireEvent.change(
+      name === "priority"
+        ? screen.getByRole("combobox", { name: "priority" })
+        : screen.getByLabelText(name),
+      { target: { value } },
+    );
+  change("priority Alpha", "high");
+  change("tags Alpha", "School,  school , Classes");
+  fireEvent.click(screen.getByLabelText("saveLabels Alpha"));
+  first.unmount();
+  render(<Portfolio close={vi.fn()} />);
+  change("priority", "high");
+  screen.getByText("Alpha");
+  expect(screen.queryByText("Beta")).toBeNull();
+  change("priority", "");
+  change("labels", "classes");
+  expect(screen.queryByText("Local")).toBeNull();
+  change("labels", "");
+  screen.getByText("Local");
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "SCHOOL" },
+  });
+  screen.getByText("Alpha");
+  expect(screen.queryByText("Beta")).toBeNull();
+  expect(verify).not.toHaveBeenCalled();
+  expect(production).not.toHaveBeenCalled();
+});
+it("rejects oversized tags without overwriting saved choices", () => {
+  render(<Portfolio close={vi.fn()} />);
+  const input = () => screen.getByLabelText("tags Alpha");
+  const save = () => fireEvent.click(screen.getByLabelText("saveLabels Alpha"));
+  fireEvent.change(input(), { target: { value: "valid" } });
+  save();
+  fireEvent.change(input(), { target: { value: "x".repeat(33) } });
+  save();
+  screen.getByText("labelsFailed");
+  expect(localStorage.getItem("dyad:portfolio-labels:v1:1")).toContain("valid");
+});

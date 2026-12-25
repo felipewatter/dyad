@@ -1,5 +1,13 @@
 {
   "portfolio": {
+    "labels": "标签",
+    "priority": "优先级",
+    "high": "高",
+    "normal": "普通",
+    "low": "低",
+    "tags": "标签（用英文逗号分隔）",
+    "saveLabels": "保存到本机",
+    "labelsFailed": "无法保存。最多可使用 8 个标签，每个标签不超过 32 个字符。",
     "freshness": "检查时间",
     "recentChecks": "全部在24小时内",
     "unchecked": "未检查或部分检查",

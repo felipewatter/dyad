@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
 import { LayoutDashboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLoadApps } from "@/hooks/useLoadApps";
@@ -38,6 +38,102 @@ export function ProjectDashboard() {
 }
 
 type Jobs = Map<string, () => Promise<void>>;
+const organization = z.object({
+  priority: z.enum(["", "high", "normal", "low"]),
+  tags: z.array(z.string().min(1).max(32)).max(8),
+});
+type Organization = z.infer<typeof organization>;
+const preferenceKey = (id: number) => "dyad:portfolio-labels:v1:" + id;
+function readOrganization(id: number): Organization {
+  try {
+    const raw = localStorage.getItem(preferenceKey(id));
+    if (raw) return organization.parse(JSON.parse(raw));
+  } catch {
+    /* Label metadata is optional. */
+  }
+  return { priority: "", tags: [] };
+}
+function Labels({
+  app,
+  value,
+  refresh,
+}: {
+  app: ListedApp;
+  value: Organization;
+  refresh: () => void;
+}) {
+  const { t } = useTranslation("common", { keyPrefix: "portfolio" });
+  const [tags, setTags] = useState(value.tags.join(", "));
+  const [priority, setPriority] = useState(value.priority);
+  const [error, setError] = useState(false);
+  function save() {
+    try {
+      const clean = [
+        ...new Set(
+          tags
+            .split(",")
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      ];
+      const data = organization.parse({ tags: clean, priority });
+      if (!data.tags.length && !priority)
+        localStorage.removeItem(preferenceKey(app.id));
+      else localStorage.setItem(preferenceKey(app.id), JSON.stringify(data));
+      setTags(clean.join(", "));
+      setError(false);
+      refresh();
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <details className="my-1">
+      <summary className="cursor-pointer">
+        {[t("labels"), value.priority ? t(value.priority) : "", ...value.tags]
+          .filter(Boolean)
+          .join(" · ")}
+      </summary>
+      <label>
+        {t("priority")}{" "}
+        <select
+          aria-label={t("priority") + " " + app.name}
+          value={priority}
+          onChange={(e) =>
+            setPriority(e.target.value as Organization["priority"])
+          }
+        >
+          <option value="">—</option>
+          {(["high", "normal", "low"] as const).map((v) => (
+            <option key={v} value={v}>
+              {t(v)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t("tags")}{" "}
+        <input
+          className="border"
+          aria-label={t("tags") + " " + app.name}
+          maxLength={300}
+          value={tags}
+          onChange={(e) => setTags(e.target.value)}
+        />
+      </label>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-label={t("saveLabels") + " " + app.name}
+        onClick={save}
+      >
+        {t("saveLabels")}
+      </Button>
+      {error && <p role="alert">{t("labelsFailed")}</p>}
+    </details>
+  );
+}
 export function Portfolio({ close }: { close: () => void }) {
   const { t } = useTranslation("common", { keyPrefix: "portfolio" });
   const { apps, loading, error, refreshApps } = useLoadApps();
@@ -46,6 +142,26 @@ export function Portfolio({ close }: { close: () => void }) {
   const [query, setQuery] = useState("");
   const [collection, setCollection] = useState("");
   const [provider, setProvider] = useState("");
+  const [priority, setPriority] = useState("");
+  const [tag, setTag] = useState("");
+  const [labelVersion, reload] = useState(0);
+  const metadata = useMemo(
+    () => new Map(apps.map((a) => [a.id, readOrganization(a.id)])),
+    [apps, labelVersion],
+  );
+  const tags = [
+    ...new Set(
+      [...metadata.values()].flatMap((m) => m.tags).concat(tag ? [tag] : []),
+    ),
+  ].sort();
+  useEffect(() => {
+    const update = (e: StorageEvent) => {
+      if (!e.key || e.key.startsWith("dyad:portfolio-labels:v1:"))
+        reload((n) => n + 1);
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
   const [freshness, setFreshness] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
@@ -93,6 +209,8 @@ export function Portfolio({ close }: { close: () => void }) {
   }
   const visible = apps.filter(
     (a) =>
+      (!priority || metadata.get(a.id)?.priority === priority) &&
+      (!tag || metadata.get(a.id)?.tags.includes(tag)) &&
       (!freshness || portfolioFreshness(a) === freshness) &&
       (!favorites || a.isFavorite) &&
       (!collection || String(a.collectionId) === collection) &&
@@ -108,6 +226,7 @@ export function Portfolio({ close }: { close: () => void }) {
         a.gitlabProjectPath,
         a.gitlabBranch,
         a.vercelProjectName,
+        ...(metadata.get(a.id)?.tags ?? []),
       ].some((v) => v?.toLowerCase().includes(query.trim().toLowerCase())),
   );
   return (
@@ -157,6 +276,30 @@ export function Portfolio({ close }: { close: () => void }) {
               </option>
             ),
           )}
+        </select>
+        <select
+          aria-label={t("priority")}
+          value={priority}
+          onChange={(e) => setPriority(e.target.value)}
+        >
+          <option value="">{t("priority")}</option>
+          {(["high", "normal", "low"] as const).map((v) => (
+            <option key={v} value={v}>
+              {t(v)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={t("labels")}
+          value={tag}
+          onChange={(e) => setTag(e.target.value)}
+        >
+          <option value="">{t("labels")}</option>
+          {tags.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
         </select>
         <label>
           <input
@@ -212,6 +355,12 @@ export function Portfolio({ close }: { close: () => void }) {
             >
               {a.name}
             </button>
+            <Labels
+              app={a}
+              value={metadata.get(a.id)!}
+              key={JSON.stringify(metadata.get(a.id))}
+              refresh={() => reload((n) => n + 1)}
+            />
             {a.githubRepo && a.githubOrg && (
               <Provider
                 jobs={jobs.current}
