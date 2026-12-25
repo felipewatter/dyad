@@ -14,7 +14,7 @@ import { Button } from "../ui/button";
 
 export function AdvisoryProfilesSettings() {
   const { settings, updateSettings, refreshSettings } = useSettings();
-  const { apps } = useLoadApps();
+  const { apps, loading, error: appsError } = useLoadApps();
   const { collections } = useAppCollections();
   const { prompts } = usePrompts();
   const [scope, setScope] = useState("global");
@@ -56,7 +56,43 @@ export function AdvisoryProfilesSettings() {
     scope,
     selection === "inherit",
   );
+  const [approved, setApproved] = useState("");
+  const [parentHash, setParentHash] = useState("");
+  useEffect(() => {
+    let current = true;
+    setParentHash("");
+    if (parentPrompt)
+      void profileDigest(parentPrompt.content)
+        .then((value) => {
+          if (current) setParentHash(value);
+        })
+        .catch(() => {
+          if (current) setParentHash("");
+        });
+    return () => {
+      current = false;
+    };
+  }, [parentPrompt?.content]);
+  const changedParent =
+    selection === "inherit" &&
+    !!parent?.profile &&
+    (!parentPrompt || parentHash !== parent.profile.digest);
+  const broad = !scope.startsWith("app-");
+  const fingerprint = JSON.stringify([
+    scope,
+    selection,
+    config?.revision,
+    selected?.content,
+    parentPrompt?.content,
+    affected.map((a) => [a.id, a.name, a.collectionId]),
+  ]);
+  const blocked =
+    !!loading ||
+    !!appsError ||
+    changedParent ||
+    (broad && approved !== fingerprint);
   async function save() {
+    if (blocked) return;
     setSaving(true);
     setError(false);
     try {
@@ -79,10 +115,12 @@ export function AdvisoryProfilesSettings() {
           assignments: next,
         },
       });
+      setApproved("");
       setSelection("");
     } catch {
       setError(true);
       await refreshSettings();
+      setApproved("");
       setSelection("");
     } finally {
       setSaving(false);
@@ -104,6 +142,7 @@ export function AdvisoryProfilesSettings() {
           disabled={saving}
           onChange={(e) => {
             setScope(e.target.value);
+            setApproved("");
             setSelection("");
             setError(false);
           }}
@@ -136,7 +175,10 @@ export function AdvisoryProfilesSettings() {
         <select
           value={selection}
           disabled={saving}
-          onChange={(e) => setSelection(e.target.value)}
+          onChange={(e) => {
+            setApproved("");
+            setSelection(e.target.value);
+          }}
         >
           <option value="">Choose a preference</option>
           {scope !== "global" && (
@@ -160,7 +202,12 @@ export function AdvisoryProfilesSettings() {
         Prompts must contain 1–4,000 characters. Editing a prompt pauses its
         assignment until reviewed again.
       </p>
-      {(selected || selection === "inherit") && (
+      {changedParent && (
+        <p role="alert">
+          Review the changed or missing parent profile before inheriting it.
+        </p>
+      )}
+      {(selected || (selection === "inherit" && !changedParent)) && (
         <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-sm">
           {selected?.content ?? parentPrompt?.content ?? "Off"}
         </pre>
@@ -179,8 +226,20 @@ export function AdvisoryProfilesSettings() {
           </ul>
         </details>
       )}
+      {selection && broad && (
+        <label className="block text-sm">
+          <input
+            type="checkbox"
+            disabled={saving || !!loading || !!appsError || changedParent}
+            checked={approved === fingerprint}
+            onChange={(e) => setApproved(e.target.checked ? fingerprint : "")}
+          />{" "}
+          I reviewed the scope including current and future apps
+        </label>
+      )}
       <Button
         disabled={
+          blocked ||
           !settings ||
           !scopes.has(scope) ||
           saving ||

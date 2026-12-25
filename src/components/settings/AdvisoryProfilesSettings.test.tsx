@@ -1,10 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { render, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AdvisoryProfilesSettings } from "./AdvisoryProfilesSettings";
+const data = vi.hoisted(() => ({
+  name: "Sample",
+  instructions: "Use legible fonts",
+}));
 const { save } = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock("@/hooks/useLoadApps", () => ({
   useLoadApps: () => ({
-    apps: [{ id: 3, name: "Sample", collectionId: null }],
+    apps: [{ id: 3, name: data.name, collectionId: null }],
   }),
 }));
 vi.mock("@/hooks/useSettings", () => ({
@@ -15,7 +19,7 @@ vi.mock("@/hooks/useAppCollections", () => ({
 }));
 vi.mock("@/hooks/usePrompts", () => ({
   usePrompts: () => ({
-    prompts: [{ id: 1, title: "Design", content: "Use legible fonts" }],
+    prompts: [{ id: 1, title: "Design", content: data.instructions }],
   }),
 }));
 it("previews before explicitly assigning a revision to just one app", async () => {
@@ -43,5 +47,33 @@ it("previews before explicitly assigning a revision to just one app", async () =
     );
   } finally {
     view.unmount();
+  }
+});
+it("requires broad confirmation again after scope or content changes", async () => {
+  save.mockClear();
+  const view = render(<AdvisoryProfilesSettings />);
+  try {
+    fireEvent.change(screen.getAllByRole("combobox")[1], {
+      target: { value: "1" },
+    });
+    const action = screen.getByText("Apply to All apps") as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(action.disabled).toBe(false);
+    data.name = "Renamed";
+    view.rerender(<AdvisoryProfilesSettings />);
+    expect(action.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    data.instructions = "Updated instructions";
+    view.rerender(<AdvisoryProfilesSettings />);
+    expect(action.disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(action);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  } finally {
+    view.unmount();
+    data.name = "Sample";
+    data.instructions = "Use legible fonts";
   }
 });
