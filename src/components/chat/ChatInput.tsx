@@ -242,10 +242,14 @@ export function ChatInput({ chatId }: { chatId?: number }) {
   const decideConsent = async (
     consent: PendingToolConsent,
     decision: "accept-once" | "accept-always" | "decline",
+    repeatRead?: true,
   ) => {
     await userInputReadModel.respond(consent.requestId, {
       kind: consent.kind === "mcp" ? "mcp-consent" : "agent-consent",
       decision,
+      ...(repeatRead && consent.kind === "agent"
+        ? { repeatRead: true as const }
+        : {}),
     });
   };
 
@@ -1024,8 +1028,8 @@ export function ChatInput({ chatId }: { chatId?: number }) {
             <AgentConsentBanner
               consent={pendingToolConsent}
               queueTotal={consentsForThisChat.length}
-              onDecision={(decision) =>
-                decideConsent(pendingToolConsent, decision)
+              onDecision={(decision, repeatRead) =>
+                decideConsent(pendingToolConsent, decision, repeatRead)
               }
               onClose={() => decideConsent(pendingToolConsent, "decline")}
             />

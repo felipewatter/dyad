@@ -32,6 +32,7 @@ export interface PendingPluginSuggestion {
 export interface PendingToolConsent {
   kind: "agent" | "mcp";
   allowAlways?: boolean;
+  allowRepeatRead?: boolean;
   confirmation?: "shell-approval" | "shell-review-retry";
   requestId: string;
   chatId: number;
@@ -145,6 +146,7 @@ export function selectPendingToolConsents(
       consents.push({
         kind: "agent",
         allowAlways: descriptor.allowAlways,
+        ...(descriptor.allowRepeatRead ? { allowRepeatRead: true } : {}),
         confirmation: descriptor.confirmation,
         classifierReason:
           descriptor.confirmation === "shell-approval"

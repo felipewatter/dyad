@@ -24,7 +24,10 @@ const INPUT_PREVIEW_EXPANDED_MAX_HEIGHT = "40vh";
 
 interface AgentConsentBannerProps {
   consent: PendingToolConsent;
-  onDecision: (decision: "accept-once" | "accept-always" | "decline") => void;
+  onDecision: (
+    decision: "accept-once" | "accept-always" | "decline",
+    repeatRead?: true,
+  ) => void;
   onClose: () => void;
   /** Total number of consents in the queue */
   queueTotal?: number;
@@ -203,6 +206,25 @@ export function AgentConsentBanner({
             )}
           </div>
         )}
+        {consent.kind === "agent" &&
+          consent.allowRepeatRead &&
+          !consent.subagent &&
+          !consent.confirmation &&
+          consent.allowAlways !== false && (
+            <div className="ml-6 my-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onDecision("accept-once", true)}
+              >
+                Allow this read for 10 minutes
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Only this request in the current project and turn. Stop the turn
+                to end access early.
+              </p>
+            </div>
+          )}
         <div className="flex items-center gap-2 ml-6">
           {consent.allowAlways !== false && (
             <Button

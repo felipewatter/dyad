@@ -78,6 +78,22 @@ function responseMatches(
   response: UserInputResponse,
 ): boolean {
   if (
+    (response.kind === "agent-consent" || response.kind === "mcp-consent") &&
+    response.repeatRead
+  ) {
+    return (
+      descriptor.kind === "agent-consent" &&
+      response.kind === "agent-consent" &&
+      response.decision === "accept-once" &&
+      descriptor.allowRepeatRead === true &&
+      descriptor.allowAlways !== false &&
+      !descriptor.subagent &&
+      !descriptor.confirmation &&
+      (descriptor.toolName === "list_files" ||
+        descriptor.toolName === "read_file")
+    );
+  }
+  if (
     descriptor.kind === "agent-consent" &&
     descriptor.allowAlways === false &&
     response.kind === "agent-consent" &&

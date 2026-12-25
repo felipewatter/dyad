@@ -260,8 +260,10 @@ export async function requireToolConsentOrThrow<T>(
   tool: ToolDefinition<T>,
   args: T,
   ctx: AgentContext,
+  grantRepeatRead?: () => void,
 ): Promise<void> {
   const allowed = await ctx.requireConsent({
+    ...(grantRepeatRead ? { grantRepeatRead } : {}),
     toolName: tool.name,
     toolDescription: resolveToolDescription(tool, ctx),
     inputPreview: tool.getConsentPreview?.(args) ?? null,

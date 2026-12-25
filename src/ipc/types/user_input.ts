@@ -49,6 +49,7 @@ export const UserInputDescriptorSchema = z.discriminatedUnion("kind", [
   DescriptorBaseSchema.extend({
     kind: z.literal("agent-consent"),
     allowAlways: z.boolean().optional(),
+    allowRepeatRead: z.boolean().optional(),
     confirmation: z.enum(["shell-approval", "shell-review-retry"]).optional(),
     toolName: z.string(),
     toolDescription: z.string().nullable().optional(),
@@ -102,6 +103,7 @@ export const UserInputResponseSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("agent-consent"),
     decision: ConsentDecisionSchema,
+    repeatRead: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal("questionnaire"),

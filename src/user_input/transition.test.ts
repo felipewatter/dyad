@@ -349,3 +349,39 @@ it("rejects persistent consent for a turn-scoped approval", () => {
   });
   expect(once.state.status).toBe("settled");
 });
+it("accepts a repeat request only when explicitly offered on a scoped read", () => {
+  for (const [toolName, allowRepeatRead, ok] of [
+    ["read_file", true, true],
+    ["list_files", true, true],
+    ["read_file", false, false],
+    ["run_shell", true, false],
+  ] as const) {
+    const scoped: UserInputDescriptor = {
+      kind: "agent-consent",
+      requestId: "read",
+      chatId: 1,
+      deadlineAt: 300000,
+      toolName,
+      classifier: "none",
+      allowRepeatRead,
+    };
+    const state = transition(
+      { status: "idle" },
+      { type: "requested", descriptor: scoped, deadlineMs: 300000 },
+    ).state;
+    for (const decision of [
+      "accept-once",
+      "accept-always",
+      "decline",
+    ] as const) {
+      const result = transition(state, {
+        type: "human-decided",
+        requestId: "read",
+        response: { kind: "agent-consent", decision, repeatRead: true },
+      });
+      expect(result.state.status === "settled").toBe(
+        ok && decision === "accept-once",
+      );
+    }
+  }
+});

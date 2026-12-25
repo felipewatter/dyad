@@ -1,3 +1,4 @@
+import { createTurnReads } from "./turn_reads";
 import { withReferencedAppRead } from "./tools/referenced_app_read";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { reportFsFailure } from "@/ipc/utils/fs_failure_telemetry";
@@ -295,6 +296,7 @@ export async function requireAgentToolConsent(
   params: {
     chatId: number;
     toolName: AgentToolName;
+    grantRepeatRead?: () => void;
     confirmation?: "shell-approval" | "shell-review-retry";
     toolDescription?: string | null;
     inputPreview?: string | null;
@@ -333,11 +335,17 @@ export async function requireAgentToolConsent(
     return true;
   }
 
+  const repeatable =
+    params.grantRepeatRead &&
+    !params.subagent &&
+    !params.confirmation &&
+    (params.toolName === "list_files" || params.toolName === "read_file");
   rememberUserInputSubscriber(event.sender);
   const requestId = userInputRegistry.request({
     kind: "agent-consent",
     confirmation: params.confirmation,
     allowAlways: params.confirmation ? false : undefined,
+    ...(repeatable ? { allowRepeatRead: true } : {}),
     chatId: params.chatId,
     toolName: params.toolName,
     toolDescription: params.toolDescription,
@@ -347,6 +355,16 @@ export async function requireAgentToolConsent(
     classifier: "none",
   });
   const response = await userInputRegistry.park(requestId, params.abortSignal);
+  if (response?.kind === "agent-consent" && response.repeatRead) {
+    if (
+      !repeatable ||
+      response.decision !== "accept-once" ||
+      params.abortSignal?.aborted ||
+      getAgentToolConsent(params.toolName) !== "ask"
+    )
+      return false;
+    params.grantRepeatRead?.();
+  }
   return response?.kind === "agent-consent" && response.decision !== "decline";
 }
 
@@ -850,6 +868,7 @@ export function buildAgentToolSet(
   ctx: AgentContext,
   options: BuildAgentToolSetOptions = {},
 ) {
+  const turnReads = createTurnReads();
   const toolSet: Record<string, any> = {};
   if (shouldIncludeTool(runShellTool, ctx, options)) {
     ctx.shellReviewContext = {
@@ -962,8 +981,16 @@ export function buildAgentToolSet(
           // registering mutation activity so cancellation cannot let delayed
           // consent enter a closed actor generation.
           // Shell resolves consent after classification, including mandatory one-time approval.
-          if (tool.name !== "run_shell")
-            await requireToolConsentOrThrow(tool, processedArgs, invocationCtx);
+          const repeat = turnReads(invocationCtx, tool.name, processedArgs);
+          const reused =
+            repeat?.valid() && getAgentToolConsent(tool.name) === "ask";
+          if (tool.name !== "run_shell" && !reused)
+            await requireToolConsentOrThrow(
+              tool,
+              processedArgs,
+              invocationCtx,
+              repeat?.grant,
+            );
           const invoke = async () => {
             if (
               !shouldIncludeTool(tool, invocationCtx, options, "invocation")
@@ -988,6 +1015,17 @@ export function buildAgentToolSet(
               processedArgs,
               invocationCtx,
               (readCtx) => {
+                if (
+                  reused &&
+                  (!repeat?.valid() ||
+                    getAgentToolConsent(tool.name) !== "ask" ||
+                    readCtx.appPath !== invocationCtx.appPath)
+                ) {
+                  throw new DyadError(
+                    "Temporary read approval expired. Request permission again.",
+                    DyadErrorKind.Precondition,
+                  );
+                }
                 const appName = processedArgs.app_name?.toLowerCase();
                 targetAppPath =
                   (appName && readCtx.referencedApps.get(appName)) ||

@@ -1234,6 +1234,7 @@ export async function handleLocalAgentStream(
         sendChunk(fullResponse);
       },
       requireConsent: async (params: {
+        grantRepeatRead?: () => void;
         toolName: string;
         confirmation?: "shell-approval" | "shell-review-retry";
         toolDescription?: string | null;
@@ -1247,6 +1248,9 @@ export async function handleLocalAgentStream(
         };
       }) => {
         return requireAgentToolConsent(event, {
+          ...(params.grantRepeatRead
+            ? { grantRepeatRead: params.grantRepeatRead }
+            : {}),
           chatId: chat.id,
           toolName: params.toolName as AgentToolName,
           confirmation: params.confirmation,

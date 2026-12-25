@@ -42,6 +42,7 @@ export type UserInputDescriptor =
   | (DescriptorBase & {
       kind: "agent-consent";
       allowAlways?: boolean;
+      allowRepeatRead?: boolean;
       confirmation?: "shell-approval" | "shell-review-retry";
       toolName: string;
       toolDescription?: string | null;
@@ -94,6 +95,7 @@ export type UserInputResponse =
   | {
       kind: "mcp-consent" | "agent-consent";
       decision: ConsentDecision;
+      repeatRead?: true;
     }
   | { kind: "questionnaire"; answers: Record<string, string> | null }
   | {

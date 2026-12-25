@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AgentConsentBanner } from "./AgentConsentBanner";
 
@@ -164,4 +164,25 @@ it("offers a review retry without offering command approval", () => {
   expect(container.textContent).toContain("Safety review timed out");
   expect(container.textContent).toContain("Safety review unavailable");
   expect(container.textContent).not.toContain("Flagged for review");
+});
+it("keeps temporary read approval separate from always and once", () => {
+  const choose = vi.fn();
+  const panel = (allowRepeatRead: boolean) => (
+    <AgentConsentBanner
+      consent={{
+        kind: "agent",
+        requestId: "r",
+        chatId: 1,
+        toolName: "read_file",
+        allowRepeatRead,
+      }}
+      onDecision={choose}
+      onClose={vi.fn()}
+    />
+  );
+  const view = render(panel(false));
+  expect(screen.queryByText(/10 minutes/)).toBeNull();
+  view.rerender(panel(true));
+  fireEvent.click(screen.getByText(/Allow this read/));
+  expect(choose).toHaveBeenCalledWith("accept-once", true);
 });
