@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { AppThreadUsage } from "./AppThreadUsage";
+import { AppThreadUsage, usageCsv } from "./AppThreadUsage";
 const { usage } = vi.hoisted(() => ({ usage: vi.fn() }));
 vi.mock("@/ipc/types", () => ({ ipc: { chat: { appThreadUsage: usage } } }));
 it("waits for opt-in and never presents absent usage as a zero bill", async () => {
@@ -32,6 +32,64 @@ it("waits for opt-in and never presents absent usage as a zero bill", async () =
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "30" } });
     await screen.findByText(/No saved subagent/);
     expect(usage).toHaveBeenLastCalledWith({ appId: 4, days: 30 });
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});
+const row = {
+  provider: "Vendor",
+  model: "rapid",
+  persona: "reader",
+  threads: 2,
+  missing: 1,
+  input: 200,
+  output: 30,
+};
+it("quotes CSV cells, neutralizes spreadsheet formulas and preserves missing counters", () => {
+  const csv = usageCsv(
+    [
+      {
+        ...row,
+        provider: " =1+2",
+        model: 'A,"B"',
+        persona: "a\nb",
+        missing: 2,
+      },
+      row,
+    ],
+    7,
+  );
+  expect(csv.split("\r\n")).toEqual([
+    expect.stringContaining("missing_usage"),
+    `7,"' =1+2","A,""B""","a b",2,2,,`,
+    `7,"Vendor","rapid","reader",2,1,200,30`,
+  ]);
+});
+it("filters totals, coverage and threshold together", async () => {
+  const client = new QueryClient();
+  usage.mockResolvedValueOnce([row, { ...row, model: "deep", input: 100 }]);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <AppThreadUsage appId={8} />
+    </QueryClientProvider>,
+  );
+  try {
+    fireEvent.click(screen.getByText("Subagent usage"));
+    await screen.findByText(/360 · Coverage 2\/4/);
+    fireEvent.change(screen.getByLabelText(/Token warning/), {
+      target: { value: "300" },
+    });
+    screen.getByText(/threshold reached/);
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "RAPID" },
+    });
+    screen.getByText(/230 · Coverage 1\/2/);
+    expect(screen.queryByText(/threshold reached/)).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "other" },
+    });
+    expect(screen.queryByText("Export filtered CSV")).toBeNull();
   } finally {
     view.unmount();
     client.clear();
