@@ -27,8 +27,14 @@ function isProvenanceAsset(name) {
   );
 }
 
-function verifyReleaseAssetProvenance(assets, provenanceDirectory) {
+function verifyReleaseAssetProvenance(
+  assets,
+  provenanceDirectory,
+  requireSbom = false,
+) {
   const uploadedAssets = new Map(assets.map((asset) => [asset.name, asset]));
+  if (uploadedAssets.size !== assets.length)
+    throw new Error("Duplicate release asset");
   const manifestNames = assets
     .map((asset) => asset.name)
     .filter(isProvenanceAsset)
@@ -68,6 +74,19 @@ function verifyReleaseAssetProvenance(assets, provenanceDirectory) {
       provenance.artifacts.length === 0
     ) {
       throw new Error(`${manifestName} does not contain release artifacts`);
+    }
+    if (requireSbom) {
+      const platform = manifestName.slice(
+        PROVENANCE_ASSET_PREFIX.length,
+        -PROVENANCE_ASSET_SUFFIX.length,
+      );
+      if (
+        provenance.release?.platform !== platform ||
+        !provenance.artifacts.some(
+          (a) => a.name === "dyad-" + platform + ".cdx.json",
+        )
+      )
+        throw new Error("Missing platform SBOM for " + platform);
     }
     for (const artifact of provenance.artifacts) {
       if (provenArtifacts.has(artifact.name)) {
@@ -196,6 +215,11 @@ async function verifyReleaseAssets() {
       "release-provenance-windows.json",
     ];
 
+    const requireSbom = process.env.DYAD_REQUIRE_SBOM === "1";
+    if (requireSbom) {
+      for (const platform of ["windows", "linux", "macos", "macos-intel"])
+        expectedAssets.push("dyad-" + platform + ".cdx.json");
+    }
     console.log("📋 Expected assets:");
     expectedAssets.forEach((asset) => console.log(`  - ${asset}`));
     console.log("");
@@ -240,7 +264,11 @@ async function verifyReleaseAssets() {
       process.exit(1);
     }
 
-    verifyReleaseAssetProvenance(assets, path.join(__dirname, "..", "out"));
+    verifyReleaseAssetProvenance(
+      assets,
+      path.join(__dirname, "..", "out"),
+      requireSbom,
+    );
 
     console.log("✅ VERIFICATION PASSED!");
     console.log(

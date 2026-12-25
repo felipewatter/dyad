@@ -152,11 +152,28 @@ function main() {
   }
 
   const provenance = createReleaseProvenance({ outputDirectory, platform });
+  if (process.env.DYAD_SBOM_RESOURCES) {
+    const { writeInventory } = require("./packaged-sbom.js");
+    const sbom = writeInventory(
+      process.env.DYAD_SBOM_RESOURCES,
+      provenance,
+      path.dirname(outputPath),
+      require("electron/package.json").version,
+    );
+    provenance.artifacts.push(sbom);
+  }
   fs.writeFileSync(outputPath, `${JSON.stringify(provenance, null, 2)}\n`);
   console.log(
     `Wrote ${outputPath} for ${provenance.artifacts.length} ${platform} release artifacts.`,
   );
 }
+
+module.exports = {
+  hashFile,
+  collectReleaseArtifacts,
+  createReleaseProvenance,
+  isReleaseArtifact,
+};
 
 if (require.main === module) {
   try {
@@ -166,9 +183,3 @@ if (require.main === module) {
     process.exit(1);
   }
 }
-
-module.exports = {
-  collectReleaseArtifacts,
-  createReleaseProvenance,
-  isReleaseArtifact,
-};

@@ -1,0 +1,25 @@
+# Packaged inventory pilot
+
+For a local qualification build, set `DYAD_SBOM_RESOURCES` to the absolute
+directory containing the staged `app.asar` for just one matrix job. Invoke
+the existing release provenance command with its usual metadata and maker
+output. Use the same build host and lockfile installation that packaged
+Electron. The generator writes `dyad-<platform>.cdx.json` beside the
+manifest. It includes the source revision and the public names and digests
+of the maker artifacts. The manifest covers the inventory digest in turn.
+
+Before enabling distribution, validate the inventory against the CycloneDX
+1.6 JSON schema and compare it to the actual installer contents. Enable
+generation for all four targets together, upload each inventory beside its
+matching manifest and set `DYAD_REQUIRE_SBOM=1` for release verification.
+Consumers should verify the manifest attestation, then compare the SHA-256
+of both the inventory and the downloaded installer with that manifest.
+Default publishing is unchanged. Do not upload extra assets to a release
+using the old exact asset list.
+
+The pilot identifies packaged npm manifests, the build dependency version
+of Electron, and native binaries under resources. Architecture follows the
+current release matrix. It does not resolve bundled JavaScript internals,
+full dependency graphs, system libraries or executables outside resources.
+Missing fields are unknown. Inspect the original scoped licenses and notices
+before redistribution. This inventory makes no advisory or safety assessment.
