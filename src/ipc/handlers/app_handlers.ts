@@ -1548,16 +1548,6 @@ export function registerAppHandlers() {
 
     try {
       await fsPromises.writeFile(fullPath, content, "utf-8");
-
-      // Check if git repository exists and stage the change. Saves are staged
-      // (not committed) so edits spanning multiple files can be reviewed and
-      // committed together from the code editor's Commit menu.
-      if (fs.existsSync(path.join(appPath, ".git"))) {
-        await gitService.stageFile({
-          path: appPath,
-          filepath: filePath,
-        });
-      }
     } catch (error: any) {
       logger.error(`Error writing file ${filePath} for app ${appId}:`, error);
       throw new DyadError(
@@ -1565,6 +1555,23 @@ export function registerAppHandlers() {
         DyadErrorKind.External,
       );
     }
+
+    // The disk write already succeeded. A busy index must not prevent
+    // snapshot synchronization or the normal Supabase deployment path.
+    let stageWarning: string | undefined;
+    if (fs.existsSync(path.join(appPath, ".git"))) {
+      try {
+        await gitService.stageFile({ path: appPath, filepath: filePath });
+      } catch (error) {
+        logger.warn(`Could not stage saved file for app ${appId}`, error);
+        stageWarning =
+          "File saved locally, but Git could not stage it. Retry staging the file in Git before committing.";
+      }
+    }
+    const saved = (deployWarning?: string) => {
+      const warning = [stageWarning, deployWarning].filter(Boolean).join(" ");
+      return warning ? { warning } : {};
+    };
 
     queueCloudSandboxSnapshotSync({
       appId,
@@ -1587,21 +1594,21 @@ export function registerAppHandlers() {
             skipPruneEdgeFunctions: settings.skipPruneEdgeFunctions ?? false,
           });
           if (deployErrors.length > 0) {
-            return {
-              warning: `File saved, but some Supabase functions failed to deploy: ${deployErrors.join(", ")}`,
-            };
+            return saved(
+              `File saved, but some Supabase functions failed to deploy: ${deployErrors.join(", ")}`,
+            );
           }
         } catch (error) {
           if (isSupabaseFunctionSyncSkipped(error)) {
-            return { warning: `File saved. ${error.message}` };
+            return saved(`File saved. ${error.message}`);
           }
           logger.error(
             `Error redeploying Supabase functions after shared module change:`,
             error,
           );
-          return {
-            warning: `File saved, but failed to redeploy Supabase functions: ${error}`,
-          };
+          return saved(
+            `File saved, but failed to redeploy Supabase functions: ${error}`,
+          );
         }
       } else if (isServerFunction(filePath)) {
         // Regular function file - deploy just this function
@@ -1616,17 +1623,17 @@ export function registerAppHandlers() {
           });
         } catch (error) {
           if (isSupabaseFunctionSyncSkipped(error)) {
-            return { warning: `File saved. ${error.message}` };
+            return saved(`File saved. ${error.message}`);
           }
           logger.error(`Error deploying Supabase function ${filePath}:`, error);
-          return {
-            warning: `File saved, but failed to deploy Supabase function: ${filePath}: ${error}`,
-          };
+          return saved(
+            `File saved, but failed to deploy Supabase function: ${filePath}: ${error}`,
+          );
         }
       }
     }
 
-    return {};
+    return saved();
   });
 
   createTypedHandler(appContracts.deleteApp, async (_, params) => {

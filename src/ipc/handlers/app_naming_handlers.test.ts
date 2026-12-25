@@ -66,10 +66,20 @@ vi.mock("@/paths/paths", async (importOriginal) => {
   };
 });
 
+const stageFileMock = vi.hoisted(() => vi.fn());
+const queueSync = vi.hoisted(() => vi.fn());
+vi.mock("@/ipc/utils/cloud_sandbox_provider", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/ipc/utils/cloud_sandbox_provider")
+  >()),
+  queueCloudSandboxSnapshotSync: queueSync,
+}));
+
 vi.mock("@/ipc/services/git_service", () => {
   class GitService {}
   const fake = {
     initRepoWithInitialCommit: vi.fn(async () => "fake-commit-hash"),
+    stageFile: stageFileMock,
     stageAllAndCommit: vi.fn(async () => "fake-commit-hash"),
     stageAllAndCommitIfChanged: vi.fn(async () => "fake-commit-hash"),
     commitFile: vi.fn(async () => "fake-commit-hash"),
@@ -212,6 +222,51 @@ describe("app naming handlers", () => {
   function getAppRow(appId: number) {
     return harness.db.select().from(apps).where(eq(apps.id, appId)).get();
   }
+
+  describe("edit-app-file", () => {
+    beforeEach(() => {
+      stageFileMock.mockReset();
+      queueSync.mockClear();
+    });
+
+    it.each([true, false])(
+      "acknowledges the disk save and requests sync when staging fails = %s",
+      async (fail) => {
+        const appId = seedAppWithFolder("Editor", "editor");
+        const folder = path.join(TEMP_BASE, "editor");
+        fs.mkdirSync(path.join(folder, ".git"));
+        if (fail) stageFileMock.mockRejectedValueOnce(new Error("busy"));
+        const result = await harness.invokeHandler<{ warning?: string }>(
+          "edit-app-file",
+          { appId, filePath: "index.ts", content: "saved" },
+        );
+        expect(fs.readFileSync(path.join(folder, "index.ts"), "utf8")).toBe(
+          "saved",
+        );
+        expect(stageFileMock).toHaveBeenCalledTimes(1);
+        expect(queueSync).toHaveBeenCalledWith({
+          appId,
+          changedPaths: ["index.ts"],
+        });
+        if (fail) expect(result.warning).toMatch(/saved.*stag/i);
+        else expect(result.warning).toBeUndefined();
+      },
+    );
+
+    it("still rejects an actual write failure without staging or syncing", async () => {
+      const appId = seedAppWithFolder("Editor", "editor");
+      fs.mkdirSync(path.join(TEMP_BASE, "editor", "target"));
+      await expect(
+        harness.invokeHandler("edit-app-file", {
+          appId,
+          filePath: "target",
+          content: "data",
+        }),
+      ).rejects.toThrow("Failed to write file");
+      expect(stageFileMock).not.toHaveBeenCalled();
+      expect(queueSync).not.toHaveBeenCalled();
+    });
+  });
 
   describe("create-app", () => {
     it("stores the sanitized display name with a lowercase slug folder", async () => {
