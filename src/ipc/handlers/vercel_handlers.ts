@@ -3,7 +3,7 @@ import { writeSettings, readSettings } from "../../main/settings";
 import * as schema from "../../db/schema";
 import { db } from "../../db";
 import { apps } from "../../db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import log from "electron-log";
 import {
   createVercelClient,
@@ -272,6 +272,25 @@ async function handleIsProjectAvailable(
 }
 
 // --- Vercel Create Project Handler ---
+async function lookupProjectUrl(
+  vercel: ReturnType<typeof createVercelClient>,
+  projectId: string,
+  teamId: string | null,
+): Promise<string | null> {
+  try {
+    const result = await vercel.projects.getProjectDomains({
+      idOrName: projectId,
+      teamId: teamId ?? undefined,
+    });
+    const name = result.domains[0]?.name;
+    return name ? "https://" + name : null;
+  } catch {
+    // The SDK error may contain the full project response.
+    logger.warn("Vercel domain lookup failed. The project remains linked.");
+    return null;
+  }
+}
+
 async function handleCreateProject(
   event: IpcMainInvokeEvent,
   { name: rawName, appId, deferDeployment }: CreateVercelProjectParams,
@@ -329,20 +348,32 @@ async function handleCreateProject(
 
     const teamId = getVercelProjectTeamId(projectData);
 
-    const projectDomains = await vercel.projects.getProjectDomains({
-      idOrName: projectData.id,
-      teamId: teamId ?? undefined,
-    });
-    const projectUrl = "https://" + projectDomains.domains[0].name;
-
-    // Store project info in the app's DB row
+    // A remote project now exists. Save its identity before any optional reads.
     await updateAppVercelProject({
       appId,
       projectId: projectData.id,
       projectName: projectData.name,
       teamId: teamId,
-      deploymentUrl: projectUrl,
+      deploymentUrl: null,
     });
+
+    const projectUrl = await lookupProjectUrl(vercel, projectData.id, teamId);
+    const domainWarning = projectUrl
+      ? undefined
+      : "Project created and linked. Use Refresh Deployments to retry the domain lookup.";
+    if (projectUrl) {
+      // Do not attach a delayed response to a different project or replace a ready deployment.
+      await db
+        .update(apps)
+        .set({ vercelDeploymentUrl: projectUrl })
+        .where(
+          and(
+            eq(apps.id, appId),
+            eq(apps.vercelProjectId, projectData.id),
+            isNull(apps.vercelDeploymentUrl),
+          ),
+        );
+    }
 
     logger.info(
       `Successfully created Vercel project: ${projectData.id} with GitHub repo: ${app.githubOrg}/${app.githubRepo}`,
@@ -350,7 +381,8 @@ async function handleCreateProject(
 
     // The guided flow owns env setup and the build it verifies. Other callers
     // retain the existing first-deploy behavior below.
-    if (deferDeployment) return;
+    if (deferDeployment)
+      return domainWarning ? { syncWarning: domainWarning } : undefined;
 
     // First-deploy auto-config: for Neon-connected apps, push env vars and add
     // the new deployment domain to Neon Auth's trusted domains BEFORE the first
@@ -360,7 +392,7 @@ async function handleCreateProject(
       try {
         const syncResult = await syncNeonConfigToVercel({
           appId,
-          includeDomainHosts: [projectUrl],
+          includeDomainHosts: projectUrl ? [projectUrl] : [],
         });
         syncWarning = syncResult.warning;
       } catch (syncError: any) {
@@ -401,7 +433,8 @@ async function handleCreateProject(
       // Don't throw here - project creation was successful, deployment failure is non-critical
     }
 
-    return syncWarning ? { syncWarning } : undefined;
+    const warning = [domainWarning, syncWarning].filter(Boolean).join(" ");
+    return warning ? { syncWarning: warning } : undefined;
   } catch (err: any) {
     if (err instanceof DyadError) throw err;
     logger.error("[Vercel Handler] Failed to create project:", err);
@@ -511,18 +544,26 @@ async function handleGetVercelDeployments(
       (d) => d.readyState === "READY" && d.target === "production",
     );
 
-    if (readyProductionDeployment?.url) {
-      const newDeploymentUrl = `https://${readyProductionDeployment.url}`;
-      // Only update if the URL has changed
-      if (newDeploymentUrl !== app.vercelDeploymentUrl) {
-        logger.info(
-          `Updating deployment URL for app ${appId}: ${app.vercelDeploymentUrl} -> ${newDeploymentUrl}`,
+    const readyUrl = readyProductionDeployment?.url;
+    const newDeploymentUrl = readyUrl
+      ? "https://" + readyUrl
+      : (app.vercelDeploymentUrl ??
+        (await lookupProjectUrl(
+          vercel,
+          app.vercelProjectId,
+          app.vercelTeamId,
+        )));
+    if (newDeploymentUrl && newDeploymentUrl !== app.vercelDeploymentUrl) {
+      await db
+        .update(apps)
+        .set({ vercelDeploymentUrl: newDeploymentUrl })
+        .where(
+          and(
+            eq(apps.id, appId),
+            eq(apps.vercelProjectId, app.vercelProjectId),
+            readyUrl ? undefined : isNull(apps.vercelDeploymentUrl),
+          ),
         );
-        await db
-          .update(apps)
-          .set({ vercelDeploymentUrl: newDeploymentUrl })
-          .where(eq(apps.id, appId));
-      }
     }
 
     // Map deployments to our interface format
