@@ -2128,6 +2128,45 @@ describe("saved hosted check preference", () => {
       }
     },
   );
+  it("persists the complete test policy without persisting consent or results", async () => {
+    const first = mount();
+    fireEvent.click(await screen.findByLabelText(/Require a fresh check/));
+    fireEvent.click(screen.getByLabelText(/Require app tests on every/));
+    expect(localStorage.getItem(key)).toBe("tests");
+    first.unmount();
+    mount();
+    const tests = (await screen.findByLabelText(
+      /Also require all app tests/,
+    )) as HTMLInputElement;
+    expect(tests.checked).toBe(true);
+    expect(tests.disabled).toBe(true);
+    expect(button("Review and deploy").disabled).toBe(true);
+    expect(h.runTests).not.toHaveBeenCalled();
+    const consent = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      fireEvent.click(button("Run local check"));
+      await screen.findByText(/Test run cancelled/);
+      expect(h.runTests).not.toHaveBeenCalled();
+      expect(h.dispatch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText(/Require app tests on every/));
+      expect(localStorage.getItem(key)).toBe("required");
+      expect(tests.checked).toBe(false);
+    } finally {
+      consent.mockRestore();
+    }
+  });
+  it("invalidates a type-only result when a second window adds required tests", async () => {
+    localStorage.setItem(key, "required");
+    mount();
+    await screen.findByLabelText(/Require a fresh check/);
+    fireEvent.click(button("Run local check"));
+    await screen.findByText(/TypeScript passed/);
+    localStorage.setItem(key, "tests");
+    fireEvent.click(button("Review and deploy"));
+    await screen.findByText(/local check preference changed/);
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(h.dispatch).not.toHaveBeenCalled();
+  });
   it("honors a requirement enabled in another window before review", async () => {
     mount();
     await screen.findByLabelText(/Require a fresh check/);

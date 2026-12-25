@@ -965,16 +965,21 @@ async function cleanRevision(appId: number, expected?: string) {
 function assertHostedPolicy(
   appId: number,
   checked: boolean,
+  tested: boolean,
   preferenceUnavailable: boolean,
 ) {
-  if (checked) return;
   let current: string | null;
   try {
     current = localStorage.getItem("dyad:hosted-typecheck:v1:" + appId);
   } catch {
     current = "unavailable";
   }
-  if (current === null || (preferenceUnavailable && current !== "required"))
+  if (
+    current === null ||
+    (checked && current === "required") ||
+    (checked && tested && current === "tests") ||
+    (preferenceUnavailable && current !== "required" && current !== "tests")
+  )
     return;
   throw new Error(
     "The local check preference changed or became unavailable. Reopen deployment and review the local check.",
@@ -994,19 +999,20 @@ function HostedDeploy({
   const [policy, setPolicy] = useState(() => {
     try {
       const raw = localStorage.getItem(key);
-      if (raw === null || raw === "required")
-        return { saved: raw === "required", failed: false };
+      if (raw === null || raw === "required" || raw === "tests")
+        return { saved: raw !== null, tests: raw === "tests", failed: false };
     } catch {
       /* Explicit choice required below. */
     }
-    return { saved: false, failed: true };
+    return { saved: false, tests: false, failed: true };
   });
   const [required, setRequired] = useState(policy.saved || policy.failed);
-  function remember(value: boolean) {
+  function remember(value: boolean, tests = false) {
     try {
-      if (value) localStorage.setItem(key, "required");
+      if (value) localStorage.setItem(key, tests ? "tests" : "required");
       else localStorage.removeItem(key);
-      setPolicy({ saved: value, failed: false });
+      setPolicy({ saved: value, tests, failed: false });
+      setRequireTests(tests);
       quality.reset();
       preflight.reset();
       setRequired(value);
@@ -1015,7 +1021,7 @@ function HostedDeploy({
       setRequired(true);
     }
   }
-  const [requireTests, setRequireTests] = useState(false);
+  const [requireTests, setRequireTests] = useState(policy.tests);
   const quality = useMutation({
     mutationFn: async () => {
       if (
@@ -1037,12 +1043,22 @@ function HostedDeploy({
         if (!quality.data) throw new Error("Run the local check first.");
         await cleanRevision(app.id, quality.data);
       }
-      assertHostedPolicy(app.id, required, policy.failed);
+      assertHostedPolicy(
+        app.id,
+        required,
+        requireTests && quality.isSuccess,
+        policy.failed,
+      );
       const result = await ipc.github.verifyConnection({
         appId: app.id,
         requirePushable: true,
       });
-      assertHostedPolicy(app.id, required, policy.failed);
+      assertHostedPolicy(
+        app.id,
+        required,
+        requireTests && quality.isSuccess,
+        policy.failed,
+      );
       return result;
     },
     onSuccess: () => setConfirmed(true),
@@ -1140,7 +1156,9 @@ function HostedDeploy({
                     <input
                       type="checkbox"
                       checked={requireTests}
-                      disabled={quality.isPending || preflight.isPending}
+                      disabled={
+                        policy.tests || quality.isPending || preflight.isPending
+                      }
                       onChange={(e) => {
                         quality.reset();
                         preflight.reset();
@@ -1149,6 +1167,18 @@ function HostedDeploy({
                     />{" "}
                     Also require all app tests for this deployment
                   </label>
+                  {policy.saved && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={policy.tests}
+                        disabled={quality.isPending || preflight.isPending}
+                        onChange={(e) => remember(true, e.target.checked)}
+                      />
+                      Require app tests on every hosted deployment in this
+                      wizard. Each run still asks for confirmation.
+                    </label>
+                  )}
                   <Button
                     variant="outline"
                     disabled={quality.isPending || preflight.isPending}
@@ -1205,6 +1235,7 @@ function HostedDeploy({
           <PushDeployment
             app={app}
             checkedRevision={required ? quality.data : undefined}
+            tested={required && requireTests && quality.isSuccess}
             preferenceUnavailable={policy.failed}
             onBusyChange={onBusyChange}
           />
@@ -1218,10 +1249,12 @@ function PushDeployment({
   app,
   onBusyChange,
   checkedRevision,
+  tested,
   preferenceUnavailable,
 }: {
   preferenceUnavailable: boolean;
   checkedRevision?: string;
+  tested: boolean;
   app: App;
   onBusyChange: (busy: boolean) => void;
 }) {
@@ -1233,7 +1266,12 @@ function PushDeployment({
   const [environmentWarning, setEnvironmentWarning] = useState<string>();
   const push = useMutation({
     mutationFn: async () => {
-      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
+      assertHostedPolicy(
+        app.id,
+        !!checkedRevision,
+        tested,
+        preferenceUnavailable,
+      );
       if (checkedRevision) await cleanRevision(app.id, checkedRevision);
       if (!mounted.current) return;
       await ipc.github.verifyConnection({
@@ -1241,7 +1279,12 @@ function PushDeployment({
         requirePushable: true,
       });
       if (!mounted.current) return;
-      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
+      assertHostedPolicy(
+        app.id,
+        !!checkedRevision,
+        tested,
+        preferenceUnavailable,
+      );
       if (app.vercelProjectId && app.neonProjectId) {
         setEnvironmentWarning(undefined);
         // Also repairs a project whose first guided setup was abandoned.
@@ -1255,13 +1298,23 @@ function PushDeployment({
         }
         setEnvironmentWarning(result.warning);
       }
-      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
+      assertHostedPolicy(
+        app.id,
+        !!checkedRevision,
+        tested,
+        preferenceUnavailable,
+      );
       if (!checkedRevision && !(await commit())) return;
       await dismissBanner();
       if (!mounted.current) return;
       if (checkedRevision) await cleanRevision(app.id, checkedRevision);
       if (!mounted.current) return;
-      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
+      assertHostedPolicy(
+        app.id,
+        !!checkedRevision,
+        tested,
+        preferenceUnavailable,
+      );
       const receipt = await github.dispatch({
         type: "OP_REQUESTED",
         op: { type: "push", mode: "normal", provider: "github" },
