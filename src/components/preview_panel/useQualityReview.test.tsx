@@ -4,7 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { useQualityReview, exportQuality } from "./useQualityReview";
 
-function inspect(markup: string) {
+function inspect(markup: string, getComputedStyle?: (el: Element) => unknown) {
   const doc = document.implementation.createHTMLDocument();
   doc.body.innerHTML = markup;
   Object.defineProperty(doc.documentElement, "scrollWidth", { value: 440 });
@@ -14,6 +14,7 @@ function inspect(markup: string) {
   runInNewContext(readFileSync("worker/dyad-screenshot-client.js", "utf8"), {
     document: doc,
     window: {
+      getComputedStyle,
       parent,
       innerWidth: 390,
       innerHeight: 844,
@@ -35,6 +36,9 @@ it("counts likely issues without returning text, form data or element identifier
   expect(result.counts).toEqual({
     alt: 1,
     main: 0,
+    contrastMeasured: 0,
+    contrastLow: 0,
+    contrastUnknown: 3,
     duplicateId: 0,
     brokenLabel: 0,
     positiveTab: 0,
@@ -143,4 +147,32 @@ it("bounds long reference lists and marks partial results", () => {
   expect(
     inspect('<input aria-labelledby="' + "id ".repeat(60) + '">').partial,
   ).toBe(true);
+});
+it("separates low solid contrast from transparent, hidden and complex backgrounds", () => {
+  const report = inspect(
+    "<p>private</p><b>dark</b><i>translucent</i><em>layer</em><span>hidden</span>",
+    (el) => ({
+      color: el.tagName === "P" ? "rgb(170, 170, 170)" : "rgb(0,0,0)",
+      backgroundColor:
+        el.tagName === "I" ? "rgba(0,0,0,0)" : "rgb(255,255,255)",
+      backgroundImage: el.tagName === "EM" ? "gradient" : "none",
+      opacity: "1",
+      textShadow: "none",
+      filter: "none",
+      mixBlendMode: "normal",
+      display: el.tagName === "SPAN" ? "none" : "block",
+    }),
+  );
+  expect(report.counts).toMatchObject({
+    contrastLow: 1,
+    contrastMeasured: 2,
+    contrastUnknown: 2,
+  });
+  expect(exportQuality(report)).not.toMatch(/private|rgb|gradient/);
+});
+it("bounds style lookups for text-heavy views", () => {
+  const get = vi.fn(() => ({}));
+  const result = inspect("<p>text</p>".repeat(400), get);
+  expect(get).toHaveBeenCalledTimes(300);
+  expect(result.counts.contrastUnknown).toBe(400);
 });

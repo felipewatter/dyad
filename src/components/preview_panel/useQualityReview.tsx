@@ -23,6 +23,9 @@ const Result = z.object({
     button: count,
     heading: count,
     main: count,
+    contrastMeasured: count,
+    contrastLow: count,
+    contrastUnknown: count,
     duplicateId: count,
     brokenLabel: count,
     positiveTab: count,
@@ -155,6 +158,14 @@ export function useQualityReview(
                   Custom buttons outside the tab order ·{" "}
                   {report.counts.clickOnly}
                 </li>
+                <li>
+                  Solid text color pairs below 4.5 to 1 ·{" "}
+                  {report.counts.contrastLow} of{" "}
+                  {report.counts.contrastMeasured} measured
+                </li>
+                <li>
+                  Unmeasured text elements · {report.counts.contrastUnknown}
+                </li>
                 <li>Positive tab order values · {report.counts.positiveTab}</li>
                 <li>Repeated visible IDs · {report.counts.duplicateId}</li>
                 <li>Broken label references · {report.counts.brokenLabel}</li>
@@ -163,9 +174,11 @@ export function useQualityReview(
                 <li>Horizontal overflow · {report.counts.overflow} px</li>
               </ul>
               <p>
-                Aim for one main landmark. Tab through the page in order and try
-                Enter and Space on custom buttons. Check labels, contrast and
-                keyboard navigation manually. Rerun after edits or resizing.
+                Contrast hints use a single threshold regardless of font size.
+                Check layered backgrounds and actual rendering manually. Aim for
+                one main landmark. Tab through the page in order and try Enter
+                and Space on custom buttons. Check labels, contrast and keyboard
+                navigation manually. Rerun after edits or resizing.
               </p>
               <Button
                 size="sm"

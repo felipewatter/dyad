@@ -192,6 +192,53 @@
 
   // On-demand review of the current document only. Return counts, never
   // text, URLs, form values, snippets, IDs or screenshots.
+  // Restrict the hint to direct text with two opaque, solid computed colors.
+  // Composited backgrounds and hidden content need manual inspection.
+  function luminance(value) {
+    const match = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(value);
+    if (!match || match.slice(1).some((c) => Number(c) > 255)) return null;
+    const [r, g, b] = match.slice(1).map((c) => {
+      const s = Number(c) / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrastHint(node, counts) {
+    if (
+      node.matches("style,script,title,noscript,template") ||
+      !Array.prototype.some.call(
+        node.childNodes,
+        (n) => n.nodeType === 3 && n.nodeValue?.trim(),
+      )
+    )
+      return;
+    if (
+      counts.contrastMeasured + counts.contrastUnknown >= 300 ||
+      !window.getComputedStyle
+    ) {
+      counts.contrastUnknown++;
+      return;
+    }
+    const style = window.getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") return;
+    const fg = luminance(style.color),
+      bg = luminance(style.backgroundColor);
+    if (
+      fg === null ||
+      bg === null ||
+      style.opacity !== "1" ||
+      style.backgroundImage !== "none" ||
+      style.textShadow !== "none" ||
+      style.filter !== "none" ||
+      style.mixBlendMode !== "normal"
+    ) {
+      counts.contrastUnknown++;
+      return;
+    }
+    counts.contrastMeasured++;
+    if ((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) < 4.5)
+      counts.contrastLow++;
+  }
   function inspectPage(requestId) {
     const counts = {
       alt: 0,
@@ -200,6 +247,9 @@
       heading: 0,
       overflow: 0,
       main: 0,
+      contrastMeasured: 0,
+      contrastLow: 0,
+      contrastUnknown: 0,
       duplicateId: 0,
       brokenLabel: 0,
       positiveTab: 0,
@@ -216,6 +266,7 @@
     while (scanned < 3000 && (node = walker.nextNode())) {
       scanned++;
       if (node.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+      contrastHint(node, counts);
       if (node.id) {
         if (seenIds.has(node.id)) counts.duplicateId++;
         seenIds.add(node.id);
