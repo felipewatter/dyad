@@ -1,0 +1,192 @@
+import { useState } from "react";
+import { ipc } from "@/ipc/types";
+import type { TestSpec } from "@/ipc/types/tests";
+import { Button } from "@/components/ui/button";
+
+// Requirements live in the existing versioned plan. A checkbox is a plan
+// annotation only. Neither a checked box nor a title match is a test result.
+export function requirements(content: string) {
+  const rows: {
+    id: string;
+    goal: string;
+    checked: boolean;
+    criteria: string[];
+  }[] = [];
+  let current: (typeof rows)[number] | undefined;
+  let fence: string | undefined;
+  for (const line of content.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      if (marker?.startsWith(fence)) fence = undefined;
+      continue;
+    }
+    if (marker) {
+      fence = marker;
+      current = undefined;
+      continue;
+    }
+    const requirement = /^\s*[-*] \[([ xX])\] \[(REQ-[\w-]+)\]\s+(.+)$/.exec(
+      line,
+    );
+    if (requirement) {
+      current = {
+        id: requirement[2],
+        checked: requirement[1] !== " ",
+        goal: requirement[3],
+        criteria: [],
+      };
+      rows.push(current);
+    } else if (current) {
+      const criterion = /^\s+[-*] (.+)$/.exec(line);
+      if (criterion) current.criteria.push(criterion[1]);
+      else if (line.trim()) current = undefined;
+    }
+  }
+  return rows;
+}
+
+export function trace(content: string, specs?: TestSpec[]) {
+  const rows = requirements(content);
+  const ids = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    if (ids.has(row.id)) duplicates.add(row.id);
+    ids.add(row.id);
+  }
+  const locations = new Map<string, string[]>();
+  for (const spec of specs ?? []) {
+    for (const test of spec.tests) {
+      for (const match of test.title.matchAll(/\[(REQ-[\w-]+)\]/g)) {
+        const id = match[1];
+        if (!ids.has(id)) continue;
+        const values = locations.get(id) ?? [];
+        values.push(spec.file + ":" + test.line);
+        locations.set(id, values);
+      }
+    }
+  }
+  return rows.map((row) => ({
+    ...row,
+    duplicate: duplicates.has(row.id),
+    links: duplicates.has(row.id) ? [] : (locations.get(row.id) ?? []),
+    validation: "unverified",
+  }));
+}
+
+export function Requirements({
+  content,
+  revision,
+  appId,
+  accepted,
+}: {
+  content: string;
+  revision: string;
+  appId: number;
+  accepted: boolean;
+}) {
+  const [specs, setSpecs] = useState<TestSpec[]>();
+  const [state, setState] = useState<"idle" | "loading" | "loaded" | "error">(
+    "idle",
+  );
+  const rows = trace(content, specs);
+  async function link() {
+    setState("loading");
+    setSpecs(undefined);
+    try {
+      const result = await ipc.tests.listAppTests({ appId });
+      setSpecs(result.specs);
+      setState("loaded");
+    } catch {
+      setState("error");
+    }
+  }
+  function download() {
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            version: 1,
+            appId,
+            revision,
+            planStatus: accepted ? "accepted" : "proposed",
+            discovery: state,
+            scope: "app folder",
+            requirements: rows,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: "application/json" },
+    );
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "requirements-" + revision.slice(0, 12) + ".json";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <details className="my-2 rounded border p-3 text-sm">
+      <summary className="cursor-pointer">Requirements · {rows.length}</summary>
+      <p className="my-2">
+        Mark goals in the plan with <code>- [ ] [REQ-1] Goal</code> and indent
+        acceptance criteria as bullets. Include the same bracketed ID in a test
+        title.
+      </p>
+      {rows.length > 0 && (
+        <>
+          <p>
+            {accepted ? "Accepted plan" : "Proposed plan"} ·{" "}
+            {revision.slice(0, 12)}
+          </p>
+          <p>
+            Links refer to the app folder at lookup time. Checkboxes and linked
+            tests do not prove validation. Refresh after changes.
+          </p>
+          <div className="flex flex-wrap gap-2 py-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={state === "loading"}
+              onClick={() => void link()}
+            >
+              {state === "loading" ? "Looking up tests…" : "Find linked tests"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={state === "loading"}
+              onClick={download}
+            >
+              Export requirements JSON
+            </Button>
+          </div>
+          {state === "error" && <p role="alert">Test list unavailable</p>}
+          {rows.map((r, i) => (
+            <div key={i} className="border-t py-2 break-words">
+              <strong>
+                {r.id} · {r.goal}
+              </strong>
+              <ul className="list-disc pl-4">
+                {r.criteria.map((c, j) => (
+                  <li key={j}>{c}</li>
+                ))}
+              </ul>
+              <p>
+                {r.checked ? "Checked in plan" : "Open in plan"} · Unverified
+              </p>
+              {r.duplicate ? (
+                <p>Duplicate ID — resolve in plan</p>
+              ) : (
+                state === "loaded" && (
+                  <p>{r.links.join(", ") || "No matching test title"}</p>
+                )
+              )}
+            </div>
+          ))}
+        </>
+      )}
+    </details>
+  );
+}

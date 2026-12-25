@@ -1,3 +1,4 @@
+import { Requirements } from "./plan/Requirements";
 import React, {
   useCallback,
   useEffect,
@@ -254,6 +255,15 @@ export const PlanPanel: React.FC = () => {
               annotations={chatAnnotations}
               onSendComments={handleSendComments}
               isSending={isSendingComments}
+            />
+          )}
+          {appId && version?.document === document && (
+            <Requirements
+              key={JSON.stringify([appId, chatId, version.hash])}
+              content={currentPlan}
+              revision={version.hash}
+              appId={appId}
+              accepted={isAcceptedPlan || isAccepted}
             />
           )}
           <div className="border rounded-lg bg-card">
