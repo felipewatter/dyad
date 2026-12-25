@@ -1,5 +1,6 @@
 {
   "projectChecks": {
+    "checkOne": "检查此项目",
     "skipped": "已跳过",
     "include": "启动时包含",
     "exclude": "启动时跳过",

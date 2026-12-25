@@ -1,5 +1,6 @@
 {
   "projectChecks": {
+    "checkOne": "Vérifier ce projet",
     "skipped": "Ignoré",
     "include": "Inclure au démarrage",
     "exclude": "Ignorer au démarrage",

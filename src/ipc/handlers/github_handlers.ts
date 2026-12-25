@@ -1614,13 +1614,18 @@ const projectChecks = new ProjectChecks(
 
 // --- Registration ---
 export function registerGithubHandlers() {
-  createTypedHandler(githubContracts.projectChecks, async (_, { action }) =>
-    projectChecks.request(
-      action === "startup" && !readSettings().checkGithubUpdatesOnStartup
-        ? "status"
-        : action,
-      action === "startup" ? readSettings().skipGithubStartupAppIds : undefined,
-    ),
+  createTypedHandler(
+    githubContracts.projectChecks,
+    async (_, { action, onlyAppId }) =>
+      projectChecks.request(
+        action === "startup" && !readSettings().checkGithubUpdatesOnStartup
+          ? "status"
+          : action,
+        action === "startup"
+          ? readSettings().skipGithubStartupAppIds
+          : undefined,
+        onlyAppId,
+      ),
   );
   createTypedHandler(githubContracts.verifyConnection, (_, params) =>
     verifyGithubConnection(params),

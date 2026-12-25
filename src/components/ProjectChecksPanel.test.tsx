@@ -65,6 +65,10 @@ it("filters incoming changes and opens only the selected project without syncing
     fireEvent.click(await screen.findByRole("button", { name: "title · 2/2" }));
     fireEvent.click(await screen.findByText("incoming (1)"));
     expect(screen.queryByText("Two")).toBeNull();
+    fireEvent.click(screen.getByText("checkOne"));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith({ action: "start", onlyAppId: 7 }),
+    );
     const count = request.mock.calls.length;
     fireEvent.click(screen.getByText("exclude"));
     expect(save).toHaveBeenCalledWith({ skipGithubStartupAppIds: [7] });

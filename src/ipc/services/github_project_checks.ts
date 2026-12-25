@@ -29,7 +29,11 @@ export class ProjectChecks {
       signal: AbortSignal,
     ) => Promise<Outcome>,
   ) {}
-  request(action: ProjectCheckAction, excluded: readonly number[] = []) {
+  request(
+    action: ProjectCheckAction,
+    excluded: readonly number[] = [],
+    onlyAppId?: number,
+  ) {
     if (action === "cancel") this.active?.abort();
     if (
       !this.active &&
@@ -51,6 +55,12 @@ export class ProjectChecks {
           old.owner === p.owner &&
           old.repo === p.repo &&
           old.branch === p.branch;
+        if (
+          action === "start" &&
+          onlyAppId !== undefined &&
+          p.appId !== onlyAppId
+        )
+          return same ? [old] : [];
         if (retry && !ids.has(p.appId)) return same ? [old] : [];
         return [
           {

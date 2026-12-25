@@ -20,11 +20,15 @@ export function ProjectChecksPanel() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const refresh = useCallback(async function request(
     action: ProjectCheckAction,
+    onlyAppId?: number,
   ) {
     const id = ++sequence.current;
     clearTimeout(timer.current);
     try {
-      const snapshot = await ipc.github.projectChecks({ action });
+      const snapshot = await ipc.github.projectChecks({
+        action,
+        ...(onlyAppId !== undefined ? { onlyAppId } : {}),
+      });
       if (sequence.current !== id) return;
       setData(snapshot);
       setError(false);
@@ -139,6 +143,14 @@ export function ProjectChecksPanel() {
                 }
               >
                 {excluded.includes(r.appId) ? t("include") : t("exclude")}
+              </button>
+              <button
+                type="button"
+                className="mr-2 text-xs underline"
+                disabled={!!data?.running}
+                onClick={() => void refresh("start", r.appId)}
+              >
+                {t("checkOne")}
               </button>
               {r.state === "behind" && (
                 <Button

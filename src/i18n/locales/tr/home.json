@@ -1,5 +1,6 @@
 {
   "projectChecks": {
+    "checkOne": "Bu projeyi denetle",
     "skipped": "Atlandı",
     "include": "Başlangıçta dahil et",
     "exclude": "Başlangıçta atla",

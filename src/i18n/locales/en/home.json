@@ -1,5 +1,6 @@
 {
   "projectChecks": {
+    "checkOne": "Check this project",
     "skipped": "Skipped",
     "include": "Include at startup",
     "exclude": "Skip at startup",

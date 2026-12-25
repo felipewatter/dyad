@@ -1,5 +1,6 @@
 {
   "projectChecks": {
+    "checkOne": "이 프로젝트 확인",
     "skipped": "건너뜀",
     "include": "시작 시 포함",
     "exclude": "시작 시 건너뛰기",

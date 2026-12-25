@@ -159,3 +159,29 @@ it("skips excluded apps only at startup without treating them as failed checks",
   q.request("start", [1]);
   await vi.waitFor(() => expect(ids).toEqual([2, 1, 2]));
 });
+it("rechecks one selected project without waking others or retaining relinked results", async () => {
+  const ids: number[] = [];
+  const projects = list();
+  const q = new ProjectChecks(
+    () => projects,
+    async (p) => {
+      ids.push(p.appId);
+      return "current";
+    },
+  );
+  q.request("startup", [2]);
+  await vi.waitFor(() => expect(q.request("status").running).toBe(false));
+  q.request("start", [], 2);
+  await vi.waitFor(() => expect(q.request("status").running).toBe(false));
+  expect(ids).toEqual([1, 2]);
+  expect(q.request("status").rows.map((r) => r.state)).toEqual([
+    "current",
+    "current",
+  ]);
+  projects[1].branch = "updated";
+  q.request("start", [], 1);
+  await vi.waitFor(() => expect(q.request("status").running).toBe(false));
+  expect(q.request("status").rows).toHaveLength(1);
+  q.request("start", [], 404);
+  expect(ids).toEqual([1, 2, 1]);
+});

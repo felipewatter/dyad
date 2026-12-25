@@ -173,7 +173,10 @@ export type ProjectCheckAction = z.infer<typeof CheckAction>;
 export const githubContracts = {
   projectChecks: defineContract({
     channel: "github:project-checks",
-    input: z.object({ action: CheckAction }),
+    input: z.object({
+      action: CheckAction,
+      onlyAppId: z.number().int().positive().optional(),
+    }),
     output: z.object({
       running: z.boolean(),
       canRetry: z.boolean(),
