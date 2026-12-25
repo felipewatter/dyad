@@ -141,7 +141,12 @@ it("resolves nested and hoisted runtime dependencies without leaking absent or d
       );
     }
     pkg("", "dyad", "1.0.0", {
-      dependencies: { "@scope/parent": "1", child: "1" },
+      dependencies: {
+        "@scope/parent": "1",
+        child: "1",
+        "missing-name": "1",
+        "not/valid": "1",
+      },
       devDependencies: { "no-dev": "3" },
     });
     pkg("node_modules/@scope/parent", "@scope/parent", "1.0.0", {
@@ -182,7 +187,22 @@ it("resolves nested and hoisted runtime dependencies without leaking absent or d
     );
     expect(graph.get(parent)).toEqual([nested, shared].sort());
     expect(graph.get(nested)).toEqual([shared]);
-    expect(JSON.stringify(result)).not.toMatch(/no-dev|absent/);
+    expect(JSON.stringify(result)).not.toMatch(
+      /no-dev|absent|missing-name|not\/valid/,
+    );
+    const properties = Object.fromEntries(
+      result.metadata.properties.map((p: { name: string; value: string }) => [
+        p.name,
+        p.value,
+      ]),
+    );
+    expect(properties).toMatchObject({
+      "dyad:manifest-edges:declared": "8",
+      "dyad:manifest-edges:resolved": "5",
+      "dyad:manifest-edges:missingRuntime": "1",
+      "dyad:manifest-edges:missingOptional": "1",
+      "dyad:manifest-edges:unsupported": "1",
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

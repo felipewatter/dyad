@@ -29,3 +29,11 @@ and optional npm dependencies to manifests found in the packaged archive.
 Nested installations take precedence over hoisted copies. A missing link
 does not establish that code is absent. Bundled modules, peer resolution,
 system libraries and native loader relationships still require review.
+
+The `dyad:manifest-edges:*` metadata properties count unique dependency
+names per declaring manifest. Each declaration is counted once as resolved,
+missing at runtime, missing optional, or unsupported. Optional declarations
+take precedence for a duplicated name. The synthetic Electron edge is excluded.
+Resolution means a matching package path was found. It does not verify the
+declared version range. An unresolved declaration can refer to bundled code or
+a platform-specific package. Only counts are included for unresolved items.

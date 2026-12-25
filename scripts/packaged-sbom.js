@@ -123,6 +123,13 @@ function inventory(resources, provenance, electronVersion) {
   walk(resources);
   // Resolve only dependencies present in the archive. Search from the
   // declaring package outward so a nested copy wins over a hoisted copy.
+  const coverage = {
+    declared: 0,
+    resolved: 0,
+    missingRuntime: 0,
+    missingOptional: 0,
+    unsupported: 0,
+  };
   function edges(directory, ref, pkg) {
     const refs = new Set();
     if (ref === "dyad") refs.add("electron");
@@ -131,17 +138,32 @@ function inventory(resources, provenance, electronVersion) {
       ...Object.keys(pkg.optionalDependencies ?? {}),
     ]);
     for (const name of names) {
-      if (!/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(name)) continue;
+      coverage.declared++;
+      if (
+        !/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(name) ||
+        name.split("/").some((p) => p === "." || p === "..")
+      ) {
+        coverage.unsupported++;
+        continue;
+      }
       let parent = directory;
       while (true) {
         const target = packages.get(
           (parent ? parent + "/" : "") + "node_modules/" + name,
         );
         if (target) {
-          if (target.ref !== ref) refs.add(target.ref);
+          if (target.ref !== ref) {
+            refs.add(target.ref);
+            coverage.resolved++;
+          } else coverage.unsupported++;
           break;
         }
-        if (!parent) break;
+        if (!parent) {
+          if (Object.hasOwn(pkg.optionalDependencies ?? {}, name))
+            coverage.missingOptional++;
+          else coverage.missingRuntime++;
+          break;
+        }
         const separator = parent.lastIndexOf("/node_modules/");
         parent = separator < 0 ? "" : parent.slice(0, separator);
       }
@@ -167,6 +189,9 @@ function inventory(resources, provenance, electronVersion) {
       },
       properties: [
         property("source", commit),
+        ...Object.entries(coverage).map(([name, value]) =>
+          property("manifest-edges:" + name, String(value)),
+        ),
         property("platform", platform),
         property("architecture", arch),
         property("asar-sha256", hashFile(archive)),
