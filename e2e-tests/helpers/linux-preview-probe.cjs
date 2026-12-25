@@ -29,6 +29,10 @@ app
       } else {
         assert.equal(phase, "reopen");
         assert.equal(
+          database.prepare("PRAGMA quick_check").get().quick_check,
+          "ok",
+        );
+        assert.equal(
           database.prepare("SELECT name FROM projects WHERE id=1").get().name,
           path.basename(fixture),
         );
@@ -44,7 +48,7 @@ app
       );
       fs.writeFileSync(
         path.join(fixture, "app.html"),
-        '<!doctype html><script src="shim.js"></script><button onclick="history.pushState({}, &quot;&quot;, &quot;#next&quot;)">Next</button>',
+        '<!doctype html><script src="shim.js"></script><p data-testid="content">Initial project</p><button onclick="history.pushState({}, &quot;&quot;, &quot;#next&quot;)">Next</button>',
       );
       fs.writeFileSync(
         path.join(fixture, "index.html"),
@@ -69,6 +73,11 @@ app
         nodeIntegration: false,
       },
     });
+    // This fixture has no reason to reach a network provider.
+    window.webContents.session.webRequest.onBeforeRequest(
+      { urls: ["http://*/*", "https://*/*"] },
+      (_details, callback) => callback({ cancel: true }),
+    );
     await window.loadFile(path.join(fixture, "index.html"));
   })
   .catch((error) => {

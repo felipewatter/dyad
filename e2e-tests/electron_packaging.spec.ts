@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { test, expect, _electron } from "@playwright/test";
 import { findLatestBuild, parseElectronApp } from "electron-playwright-helpers";
-import { access, readFile, mkdtemp, rm } from "node:fs/promises";
+import { access, readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 
 test("packaged native dependencies work in the target Electron runtime", async () => {
@@ -63,6 +63,21 @@ test("Linux preview relays initial load and navigation from a packaged shim", as
       try {
         const page = await application.firstWindow({ timeout: 15000 });
         await expect(page.locator("output")).toHaveText("ready");
+        const content = page.frameLocator("iframe").getByTestId("content");
+        await expect(content).toHaveText(
+          phase === "create" ? "Initial project" : "Edited project",
+        );
+        if (phase === "create") {
+          const file = path.join(root, "Prévia local", "app.html");
+          const before = await readFile(file, "utf8");
+          await writeFile(
+            file,
+            before.replace("Initial project", "Edited project"),
+          );
+          await page.reload();
+          await expect(page.locator("output")).toHaveText("ready");
+          await expect(content).toHaveText("Edited project");
+        }
         await page
           .frameLocator("iframe")
           .getByRole("button", { name: "Next" })
@@ -70,6 +85,7 @@ test("Linux preview relays initial load and navigation from a packaged shim", as
         await expect(page.locator("output")).toHaveText("navigated");
         await page.reload();
         await expect(page.locator("output")).toHaveText("ready");
+        await expect(content).toHaveText("Edited project");
       } finally {
         await application.close();
       }
