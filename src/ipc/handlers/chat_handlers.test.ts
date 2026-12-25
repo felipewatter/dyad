@@ -1,7 +1,7 @@
 import { buildCompactionBlock } from "@/ipc/handlers/compaction/compaction_utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { apps, chats, messages } from "@/db/schema";
+import { apps, chats, messages, agentThreads } from "@/db/schema";
 import { DyadErrorKind } from "@/errors/dyad_error";
 import {
   type HandlerTestHarness,
@@ -103,6 +103,67 @@ describe("registerChatHandlers", () => {
 
   afterEach(() => {
     harness.dispose();
+  });
+
+  it("groups local subagent counters by provider, model and role without exposing prompts", async () => {
+    const create = (name: string) => {
+      const appId = Number(
+        harness.db.insert(apps).values({ name, path: name }).run()
+          .lastInsertRowid,
+      );
+      const chatId = Number(
+        harness.db.insert(chats).values({ appId }).run().lastInsertRowid,
+      );
+      return { appId, chatId };
+    };
+    const one = create("one");
+    const other = create("two");
+    const row = {
+      chatId: one.chatId,
+      provider: "provider",
+      model: "model",
+      reasoningEffort: "medium",
+      taskName: "Private",
+      assignment: "Private",
+      inputTokens: 10,
+      outputTokens: 3,
+      persona: "reviewer",
+      invocationSource: "model",
+    } as const;
+    harness.db
+      .insert(agentThreads)
+      .values([
+        { ...row, id: "a" },
+        { ...row, id: "b", inputTokens: 0, outputTokens: 0 },
+        { ...row, id: "c", chatId: other.chatId },
+        { ...row, id: "d", createdAt: new Date(0) },
+        { ...row, id: "e", provider: "second" },
+      ])
+      .run();
+    const rows = await harness.invokeHandler("chat:app-thread-usage", {
+      appId: one.appId,
+      days: 7,
+    });
+    expect(rows).toEqual([
+      {
+        provider: "provider",
+        model: "model",
+        persona: "reviewer",
+        threads: 2,
+        missing: 1,
+        input: 10,
+        output: 3,
+      },
+      {
+        provider: "second",
+        model: "model",
+        persona: "reviewer",
+        threads: 1,
+        missing: 0,
+        input: 10,
+        output: 3,
+      },
+    ]);
   });
 
   it.each(["claude-code:models", "claude-code:status", "claude-code:usage"])(

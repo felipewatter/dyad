@@ -380,6 +380,24 @@ export type TokenCountResult = z.infer<typeof TokenCountResultSchema>;
 // =============================================================================
 
 export const chatContracts = {
+  appThreadUsage: defineContract({
+    channel: "chat:app-thread-usage",
+    input: z.object({
+      appId: z.number().int().positive(),
+      days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
+    }),
+    output: z.array(
+      z.object({
+        provider: z.string(),
+        model: z.string(),
+        persona: z.string(),
+        threads: z.number(),
+        missing: z.number(),
+        input: z.number(),
+        output: z.number(),
+      }),
+    ),
+  }),
   getChat: defineContract({
     channel: "get-chat",
     input: z.number(), // chatId

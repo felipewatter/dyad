@@ -1,3 +1,4 @@
+import { AppThreadUsage } from "@/components/AppThreadUsage";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { normalizePath } from "../../shared/normalizePath";
 import {
@@ -453,6 +454,7 @@ export default function AppDetailsPage() {
           </Button>
         </div>
 
+        <AppThreadUsage key={selectedApp.id} appId={selectedApp.id} />
         {/* Overflow Menu in top right */}
         <div className="absolute top-2 right-2">
           <Popover>

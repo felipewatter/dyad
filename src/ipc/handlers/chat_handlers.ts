@@ -4,8 +4,8 @@ import {
 } from "@/ipc/services/claude_code/runtime";
 import { getClaudeUsageLimits } from "@/ipc/services/claude_code/usage_limits";
 import { db } from "../../db";
-import { chats, messages } from "../../db/schema";
-import { desc, eq, and, like } from "drizzle-orm";
+import { agentThreads, chats, messages } from "../../db/schema";
+import { desc, eq, and, like, gte, sql } from "drizzle-orm";
 import type { ChatSearchResult, ChatSummary } from "../../lib/schemas";
 
 import log from "electron-log";
@@ -124,6 +124,30 @@ async function mutateChatAfterDrainingStreams({
 }
 
 export function registerChatHandlers() {
+  // Count only the cumulative counters on retained subagent threads.
+  // messages.maxTokensUsed measures context pressure and cannot be summed.
+  createTypedHandler(
+    chatContracts.appThreadUsage,
+    async (_, { appId, days }) => {
+      const since = new Date(Date.now() - days * 86400000);
+      const t = agentThreads;
+      return db
+        .select({
+          provider: t.provider,
+          model: t.model,
+          persona: t.persona,
+          threads: sql<number>`count(*)`,
+          missing: sql<number>`sum(case when ${t.inputTokens}=0 and ${t.outputTokens}=0 then 1 else 0 end)`,
+          input: sql<number>`sum(${t.inputTokens})`,
+          output: sql<number>`sum(${t.outputTokens})`,
+        })
+        .from(t)
+        .innerJoin(chats, eq(t.chatId, chats.id))
+        .where(and(eq(chats.appId, appId), gte(t.createdAt, since)))
+        .groupBy(t.provider, t.model, t.persona)
+        .orderBy(t.provider, t.model, t.persona);
+    },
+  );
   const assertClaudeExperiment = () => {
     if (!getHandlerContext().readSettings().enableClaudeCodeSubscription)
       throw new DyadError(
