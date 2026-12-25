@@ -842,3 +842,40 @@ NEON_AUTH_COOKIE_SECRET=${"c".repeat(64)}`);
     });
   });
 });
+
+describe("quoted env round trips", () => {
+  it.each([
+    "line one\n# keep\nOTHER=value\n",
+    "a\r\n  b\nc",
+    "C:\\Program Files\\",
+    'a\\\\"b\\',
+    "a b\\\\",
+    "\\\\server\\shared dir\\",
+  ])("preserves %j and the following entry", (value) => {
+    const vars = [
+      { key: "TEXT", value },
+      { key: "NEXT", value: "ok" },
+    ];
+    expect(parseEnvFile(serializeEnvFile(vars))).toEqual(vars);
+  });
+  it("reads existing quoted blocks and skips trailing comments", () => {
+    expect(
+      parseEnvFile("A='one\n  two' # end\nB=\"three\nfour\" # end\nC=5"),
+    ).toEqual([
+      { key: "A", value: "one\n  two" },
+      { key: "B", value: "three\nfour" },
+      { key: "C", value: "5" },
+    ]);
+  });
+});
+
+it("does not overwrite an env file with an unterminated quoted value", async () => {
+  vi.clearAllMocks();
+  vi.mocked(fs.promises.readFile).mockResolvedValue(
+    'TEXT="unfinished\nNEXT=value',
+  );
+  await expect(
+    updateNeonEnvVars({ appPath: "my-app", connectionUri: "test" }),
+  ).rejects.toThrow("Unclosed quoted");
+  expect(fs.promises.writeFile).not.toHaveBeenCalled();
+});

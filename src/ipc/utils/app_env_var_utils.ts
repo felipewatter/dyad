@@ -145,49 +145,51 @@ export function parseEnvFile(content: string): EnvVar[] {
   const envVars: EnvVar[] = [];
   const lines = content.split("\n");
 
-  for (const line of lines) {
-    const trimmedLine = line.trim();
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex].trimStart();
+    const equalIndex = line.indexOf("=");
+    if (line.startsWith("#") || equalIndex <= 0) continue;
 
-    // Skip empty lines and comments
-    if (!trimmedLine || trimmedLine.startsWith("#")) {
+    const key = line.slice(0, equalIndex).trim();
+    const value = line.slice(equalIndex + 1).trimStart();
+    const quote = value[0];
+    if (quote !== '"' && quote !== "'") {
+      envVars.push({ key, value: value.trimEnd() });
       continue;
     }
 
-    // Parse key=value pairs
-    const equalIndex = trimmedLine.indexOf("=");
-    if (equalIndex > 0) {
-      const key = trimmedLine.substring(0, equalIndex).trim();
-      const value = trimmedLine.substring(equalIndex + 1).trim();
-
-      // Handle quoted values with potential inline comments
-      let cleanValue = value;
-      if (value.startsWith('"')) {
-        // Find the closing quote, handling escaped quotes
-        let endQuoteIndex = -1;
-        for (let i = 1; i < value.length; i++) {
-          if (value[i] === '"' && value[i - 1] !== "\\") {
-            endQuoteIndex = i;
-            break;
-          }
+    // Keep literal line breaks, whitespace and comment-like text inside quotes.
+    // Only backslashes directly before a double quote participate in escaping.
+    let block = value.slice(1);
+    let parsed = "";
+    for (;;) {
+      let start = 0;
+      let end = block.indexOf(quote);
+      while (end >= 0) {
+        let slash = end;
+        if (quote === '"') {
+          while (slash > start && block[slash - 1] === "\\") slash--;
         }
-        if (endQuoteIndex !== -1) {
-          cleanValue = value.slice(1, endQuoteIndex);
-          // Unescape escaped quotes
-          cleanValue = cleanValue.replace(/\\"/g, '"');
-        }
-      } else if (value.startsWith("'")) {
-        // Find the closing quote for single quotes
-        const endQuoteIndex = value.indexOf("'", 1);
-        if (endQuoteIndex !== -1) {
-          cleanValue = value.slice(1, endQuoteIndex);
-        }
+        const count = end - slash;
+        parsed +=
+          block.slice(start, slash) + "\\".repeat(Math.floor(count / 2));
+        if (count % 2 === 0) break;
+        parsed += quote;
+        start = end + 1;
+        end = block.indexOf(quote, start);
       }
-      // For unquoted values, keep everything as-is (including potential # symbols)
-
-      envVars.push({ key, value: cleanValue });
+      if (end >= 0) break;
+      if (++lineIndex >= lines.length) {
+        throw new DyadError(
+          "Unclosed quoted environment value. Check .env.local before saving.",
+          DyadErrorKind.Validation,
+        );
+      }
+      parsed += block.slice(start) + "\n";
+      block = lines[lineIndex];
     }
+    envVars.push({ key, value: parsed });
   }
-
   return envVars;
 }
 
@@ -311,8 +313,16 @@ export function serializeEnvFile(envVars: EnvVar[]): string {
     .map(({ key, value }) => {
       // Add quotes if value contains spaces or special characters
       const needsQuotes = /[\s#"'=&?]/.test(value);
+      // Escape a run of backslashes only when it precedes a quote (including
+      // the closing delimiter). Leave paths and literal \n sequences alone.
       const quotedValue = needsQuotes
-        ? `"${value.replace(/"/g, '\\"')}"`
+        ? '"' +
+          value.replace(/\\+|"/g, (part, offset: number) => {
+            if (part === '"') return '\\"';
+            const next = value[offset + part.length];
+            return next === undefined || next === '"' ? part + part : part;
+          }) +
+          '"'
         : value;
       return `${key}=${quotedValue}`;
     })
