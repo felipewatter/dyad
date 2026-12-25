@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   displayPreferences,
   exportDisplay,
+  exportSelected,
   importDisplay,
 } from "@/lib/display_preferences";
 import { DisplayTransfer } from "./DisplayTransfer";
@@ -101,3 +102,31 @@ it.each([true, false])(
     }
   },
 );
+it("supports selective v2 exports, rejects modified entries and imports only included settings", async () => {
+  save.mockClear();
+  const data = { zoomLevel: "125" as const };
+  const text = await exportSelected(data);
+  expect(text).not.toContain("previewDeviceMode");
+  const parsed = JSON.parse(text);
+  expect(parsed.entries).toHaveLength(1);
+  expect(await importDisplay(file(text))).toEqual(data);
+  for (const changed of [
+    { ...parsed, entries: [] },
+    { ...parsed, entries: [{ ...parsed.entries[0], bytes: 98 }] },
+    { ...parsed, preferences: { ...data, enableShellTool: true } },
+  ])
+    await expect(
+      importDisplay(file(JSON.stringify(changed))),
+    ).rejects.toThrow();
+  await expect(exportSelected({})).rejects.toThrow();
+  const view = render(<DisplayTransfer />);
+  try {
+    fireEvent.change(screen.getByLabelText("Review a local file"), {
+      target: { files: [file(text)] },
+    });
+    fireEvent.click(await screen.findByText("Apply incoming preferences"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(data));
+  } finally {
+    view.unmount();
+  }
+});

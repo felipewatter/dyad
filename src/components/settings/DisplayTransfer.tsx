@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSettings } from "@/hooks/useSettings";
 import {
   displayPreferences,
-  exportDisplay,
+  exportSelected,
   importDisplay,
   type DisplayPreferences,
 } from "@/lib/display_preferences";
@@ -17,7 +17,7 @@ const fields = {
 };
 type Key = keyof DisplayPreferences;
 const keys = Object.keys(fields) as Key[];
-function subset(values: DisplayPreferences, chosen: Key[]) {
+function subset(values: Partial<DisplayPreferences>, chosen: Key[]) {
   return Object.fromEntries(
     chosen.map((key) => [key, values[key]]),
   ) as Partial<DisplayPreferences>;
@@ -28,12 +28,13 @@ function format(value: string | boolean) {
 
 export function DisplayTransfer() {
   const { settings, updateSettings, refreshSettings } = useSettings();
-  const [next, setNext] = useState<DisplayPreferences>();
+  const [next, setNext] = useState<Partial<DisplayPreferences>>();
+  const [outgoing, setOutgoing] = useState<Key[]>(keys);
   const [chosen, setChosen] = useState<Key[]>(keys);
   const [undo, setUndo] = useState<{
     keys: Key[];
     before: DisplayPreferences;
-    after: DisplayPreferences;
+    after: Partial<DisplayPreferences>;
   }>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -42,7 +43,7 @@ export function DisplayTransfer() {
   async function download() {
     setStatus("");
     try {
-      const bytes = await exportDisplay(current);
+      const bytes = await exportSelected(subset(current, outgoing));
       const url = URL.createObjectURL(
         new Blob([bytes], { type: "application/json" }),
       );
@@ -60,8 +61,9 @@ export function DisplayTransfer() {
     setNext(undefined);
     setStatus("");
     try {
-      setNext(await importDisplay(file));
-      setChosen(keys);
+      const incoming = await importDisplay(file);
+      setNext(incoming);
+      setChosen(keys.filter((k) => Object.hasOwn(incoming, k)));
     } catch {
       setStatus(
         "Unable to verify this preferences file. Nothing was imported.",
@@ -123,15 +125,17 @@ export function DisplayTransfer() {
         Transfer display preferences
       </summary>
       <p className="my-2">
-        Only the four settings below are included. Apps, conversations, account
-        details and permissions stay on this device. Import only files you
-        trust. The checksum detects damage, not authorship.
+        Choose which display preferences to include. Each entry has a size and
+        checksum. Apps, conversations, account details and permissions stay on
+        this device. Import only files you trust. The checksum detects damage,
+        not authorship.
       </p>
       <table className="w-full text-left">
         <thead>
           <tr>
             <th>Setting</th>
             <th>Current</th>
+            <th>Export</th>
             {next && <th>Incoming</th>}
           </tr>
         </thead>
@@ -140,26 +144,44 @@ export function DisplayTransfer() {
             <tr key={key}>
               <th className="font-normal">{fields[key]}</th>
               <td>{format(current[key])}</td>
-              {next && (
-                <td className={current[key] !== next[key] ? "font-bold" : ""}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      aria-label={"Import " + fields[key]}
-                      checked={chosen.includes(key)}
-                      disabled={busy}
-                      onChange={(e) =>
-                        setChosen(
-                          e.target.checked
-                            ? [...chosen, key]
-                            : chosen.filter((k) => k !== key),
-                        )
-                      }
-                    />{" "}
-                    {format(next[key])}
-                  </label>
-                </td>
-              )}
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={"Export " + fields[key]}
+                  checked={outgoing.includes(key)}
+                  disabled={busy}
+                  onChange={(e) =>
+                    setOutgoing(
+                      e.target.checked
+                        ? [...outgoing, key]
+                        : outgoing.filter((k) => k !== key),
+                    )
+                  }
+                />
+              </td>
+              {next &&
+                (next[key] === undefined ? (
+                  <td>Excluded</td>
+                ) : (
+                  <td className={current[key] !== next[key] ? "font-bold" : ""}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={"Import " + fields[key]}
+                        checked={chosen.includes(key)}
+                        disabled={busy}
+                        onChange={(e) =>
+                          setChosen(
+                            e.target.checked
+                              ? [...chosen, key]
+                              : chosen.filter((k) => k !== key),
+                          )
+                        }
+                      />{" "}
+                      {format(next[key]!)}
+                    </label>
+                  </td>
+                ))}
             </tr>
           ))}
         </tbody>
@@ -168,7 +190,7 @@ export function DisplayTransfer() {
         size="sm"
         variant="outline"
         className="my-3"
-        disabled={busy}
+        disabled={busy || !outgoing.length}
         onClick={() => void download()}
       >
         Export current preferences
