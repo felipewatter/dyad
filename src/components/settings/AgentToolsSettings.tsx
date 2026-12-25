@@ -22,6 +22,10 @@ export function AgentToolsSettings() {
   const { t } = useTranslation("settings");
   const { settings, refreshSettings } = useSettings();
   const history = settings?.agentConsentHistory ?? [];
+  const [search, setSearch] = useState("");
+  const visible = history.filter((item) =>
+    item.tool.includes(search.trim().toLowerCase()),
+  );
   const label = (value: AgentToolConsent | null) => {
     switch (value) {
       case "always":
@@ -72,13 +76,22 @@ export function AgentToolsSettings() {
           {t("consentHistory.title")}
         </summary>
         <p className="my-2 text-muted-foreground">{t("consentHistory.help")}</p>
-        {history.length === 0 ? (
+        <label className="block my-2">
+          {t("consentHistory.filter")}{" "}
+          <input
+            type="search"
+            className="border rounded p-1"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        {visible.length === 0 ? (
           <p>{t("consentHistory.empty")}</p>
         ) : (
           <ol className="max-h-60 overflow-y-auto divide-y">
-            {[...history]
+            {[...visible]
               .reverse()
-              .map(({ tool, timestamp, from, to }, index) => (
+              .map(({ tool, timestamp, from, to, source }, index) => (
                 <li key={index} className="py-1 break-words">
                   <time
                     dateTime={new Date(timestamp).toISOString()}
@@ -86,6 +99,14 @@ export function AgentToolsSettings() {
                   >
                     {new Date(timestamp).toLocaleString()}
                   </time>
+                  <span className="text-xs">
+                    {source === "approval"
+                      ? t("consentHistory.approval")
+                      : source === "settings"
+                        ? t("consentHistory.settings")
+                        : t("consentHistory.unknown")}
+                  </span>
+                  {" · "}
                   <code>{tool}</code> · {label(from)} → {label(to)}
                 </li>
               ))}

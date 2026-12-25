@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "settings": "设置",
+    "approval": "批准请求",
+    "unknown": "未记录来源",
+    "filter": "按工具筛选历史记录",
     "title": "权限历史记录",
     "help": "此设备上保存的工具偏好的最近 50 次更改。不含一次性决定。",
     "empty": "暂无更改记录。",

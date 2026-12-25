@@ -856,6 +856,7 @@ describe("writeSettings", () => {
     function save(
       changes: Parameters<typeof writeSettings>[0],
       history: unknown = [prior],
+      source?: "settings" | "approval",
     ) {
       mockFs.existsSync.mockReturnValue(true);
       mockFs.readFileSync.mockReturnValue(
@@ -867,12 +868,27 @@ describe("writeSettings", () => {
           agentConsentHistory: history,
         }),
       );
-      writeSettings(changes);
+      writeSettings(changes, source);
       const call = mockFs.writeFileSync.mock.calls.find(([file]) =>
         String(file).includes(".tmp-"),
       );
       return JSON.parse(String(call?.[1]));
     }
+    it.each(["settings", "approval"] as const)(
+      "labels the source supplied by main (%s) and preserves older history",
+      (source) => {
+        const result = save(
+          { agentToolConsents: { read_file: "always", write_file: "never" } },
+          [prior],
+          source,
+        );
+        expect(result.agentConsentHistory[0]).toEqual(prior);
+        expect(result.agentConsentHistory[1]).toMatchObject({
+          tool: "read_file",
+          source,
+        });
+      },
+    );
     it("records additions, changes and resets while ignoring incoming history", () => {
       const saved = save({
         agentToolConsents: { read_file: "never", list_files: "always" },

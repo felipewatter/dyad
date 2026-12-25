@@ -404,7 +404,10 @@ export function rewriteRecoveredSafeStorageSecretsAfterKeychainUnlock(): number 
  * clear it. Omitting/deleting the key is treated as an accidental omission from
  * a consumer read, so preserved locked ciphertext may be re-injected.
  */
-export function writeSettings(settings: Partial<UserSettings>): void {
+export function writeSettings(
+  settings: Partial<UserSettings>,
+  consentSource?: "settings" | "approval",
+): void {
   try {
     const filePath = getSettingsFilePath();
     const settingsForWrite = readSettingsForWrite(filePath);
@@ -425,7 +428,8 @@ export function writeSettings(settings: Partial<UserSettings>): void {
         if (!ConsentHistoryTool.safeParse(tool).success) continue;
         const from = Object.hasOwn(before, tool) ? before[tool] : null;
         const to = Object.hasOwn(after, tool) ? after[tool] : null;
-        if (from !== to) history.push({ tool, timestamp, from, to });
+        if (from !== to)
+          history.push({ tool, timestamp, from, to, source: consentSource });
       }
     }
     if (history.length)

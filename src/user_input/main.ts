@@ -82,12 +82,15 @@ export const userInputRegistry = createUserInputRegistry({
       response.decision === "accept-always"
     ) {
       const settings = readSettings();
-      writeSettings({
-        agentToolConsents: {
-          ...settings.agentToolConsents,
-          [descriptor.toolName]: "always",
+      writeSettings(
+        {
+          agentToolConsents: {
+            ...settings.agentToolConsents,
+            [descriptor.toolName]: "always",
+          },
         },
-      });
+        "approval",
+      );
     }
   },
   commandRunner: {

@@ -11,7 +11,13 @@ const state = vi.hoisted(() => ({
   refreshSettings: vi.fn(),
   setConsent: vi.fn(),
   agentConsentHistory: [
-    { tool: "write_file", from: "ask", to: "never", timestamp: 100 },
+    {
+      tool: "write_file",
+      from: "ask",
+      to: "never",
+      timestamp: 100,
+      source: "approval",
+    },
     { tool: "list_files", from: "always", to: null, timestamp: 200 },
   ],
 }));
@@ -41,5 +47,17 @@ it("opens a read-only history, refreshes and shows the latest first", async () =
   expect(rows[0].textContent).toContain("consentHistory.default");
   expect(rows[1].textContent).toContain("write_file");
   expect(rows[1].textContent).toContain("agentPermissions.neverAllow");
+  expect(state.setConsent).not.toHaveBeenCalled();
+});
+it("shows known and unknown provenance and filters without granting permissions", () => {
+  render(<AgentToolsSettings />);
+  fireEvent.click(screen.getByText("consentHistory.title"));
+  screen.getByText("consentHistory.unknown");
+  screen.getByText("consentHistory.approval");
+  fireEvent.change(screen.getByLabelText("consentHistory.filter"), {
+    target: { value: "WRITE" },
+  });
+  expect(screen.queryByText("list_files")).toBeNull();
+  screen.getByText("write_file");
   expect(state.setConsent).not.toHaveBeenCalled();
 });

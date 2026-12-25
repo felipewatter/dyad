@@ -266,7 +266,7 @@ export function setAgentToolConsent(
   toolName: AgentToolName,
   consent: AgentToolConsent,
 ): void {
-  writeSettings(getAgentToolConsentSettings(toolName, consent));
+  writeSettings(getAgentToolConsentSettings(toolName, consent), "settings");
 }
 
 export function getAllAgentToolConsents(): Record<

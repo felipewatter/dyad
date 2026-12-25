@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "settings": "Paramètres",
+    "approval": "Demande d’approbation",
+    "unknown": "Origine non enregistrée",
+    "filter": "Filtrer l’historique par outil",
     "title": "Historique des autorisations",
     "help": "Les 50 dernières modifications des préférences des outils sur cet appareil. Les décisions ponctuelles sont exclues.",
     "empty": "Aucune modification enregistrée.",

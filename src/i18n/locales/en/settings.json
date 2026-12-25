@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "settings": "Settings",
+    "approval": "Approval prompt",
+    "unknown": "Source not recorded",
+    "filter": "Filter history by tool",
     "title": "Permission history",
     "help": "Last 50 changes to saved tool preferences on this device. One-time decisions are excluded.",
     "empty": "No recorded changes yet.",

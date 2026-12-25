@@ -612,6 +612,7 @@ const BaseUserSettingsFields = {
     .array(
       z.object({
         tool: ConsentHistoryTool,
+        source: z.enum(["settings", "approval"]).optional(),
         timestamp: z.number().int().nonnegative().max(8640000000000000),
         from: AgentToolConsentSchema.nullable(),
         to: AgentToolConsentSchema.nullable(),

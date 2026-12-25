@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "settings": "Ayarlar",
+    "approval": "Onay istemi",
+    "unknown": "Kaynak kaydedilmedi",
+    "filter": "Geçmişi araca göre filtrele",
     "title": "İzin geçmişi",
     "help": "Bu cihazda kaydedilen araç tercihlerinde yapılan son 50 değişiklik. Tek seferlik kararlar hariçtir.",
     "empty": "Kaydedilen değişiklik yok.",
