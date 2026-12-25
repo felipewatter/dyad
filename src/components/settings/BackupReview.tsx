@@ -32,7 +32,11 @@ export function BackupReview() {
         To restore a separate copy, quit Dyad and launch it with{" "}
         <code>--dyad-recovery</code>. Choose a complete folder under backups.
         The offline assistant verifies the files before asking for confirmation.
-        Project folders and active data are unchanged.
+        Older backups do not contain project files. Use the workspace option in
+        offline recovery to create or restore a private backup including
+        registered project folders. Keep backups outside your projects. They can
+        contain secrets and are not encrypted. The original profile stays
+        active.
       </p>
       <Button
         variant="outline"

@@ -130,6 +130,33 @@ export async function offlineRecovery(
   userData: string,
   dialog: Electron.Dialog,
 ) {
+  const choice = await dialog.showMessageBox({
+    type: "question",
+    message: "Offline recovery",
+    detail:
+      "Choose a separate-copy operation. Only restore trusted backups. No project is started.",
+    buttons: [
+      "Cancel",
+      "Restore settings and database",
+      "Back up workspace with projects",
+      "Restore workspace with projects",
+    ],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (choice.response === 2 || choice.response === 3) {
+    const { workspaceDialog } = await import("./workspace_recovery");
+    try {
+      await workspaceDialog(userData, dialog, choice.response === 3);
+    } catch {
+      dialog.showErrorBox(
+        "Workspace recovery stopped",
+        "Check free space, all registered folders and the selected backup. Linked worktrees, symbolic links, unsupported paths or changing files prevent a complete copy. The active profile was not replaced.",
+      );
+    }
+    return;
+  }
+  if (choice.response !== 1) return;
   const root = join(userData, "backups");
   const selection = await dialog.showOpenDialog({
     title: "Choose a Dyad backup folder containing settings and database",
