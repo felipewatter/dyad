@@ -36,6 +36,7 @@ export function ReviewList() {
   const { apps, loading, error } = useLoadApps();
   const { collections } = useAppCollections();
   const [scope, setScope] = useState("");
+  const [filter, setFilter] = useState("all");
   const [active, setActive] = useState<number>();
   const [results, setResults] = useState<
     Record<number, ReviewCounts | null | "error">
@@ -44,6 +45,31 @@ export function ReviewList() {
   const visible = apps.filter(
     (a) => !scope || String(a.collectionId) === scope,
   );
+  const failed = visible.filter((a) => results[a.id] === "error");
+  const records = visible.flatMap((a) => {
+    const value = results[a.id];
+    return value && value !== "error" ? [value] : [];
+  });
+  const totals = records.reduce(
+    (sum, r) => ({
+      critical: sum.critical + r.critical,
+      high: sum.high + r.high,
+      medium: sum.medium + r.medium,
+      low: sum.low + r.low,
+    }),
+    { critical: 0, high: 0, medium: 0, low: 0 },
+  );
+  const filtered = visible.filter((a) => {
+    const value = results[a.id];
+    if (filter === "missing") return value === null;
+    if (filter === "failed") return value === "error";
+    if (filter === "notLoaded") return value === undefined;
+    if (filter === "priority")
+      return (
+        value && value !== "error" && (value.critical > 0 || value.high > 0)
+      );
+    return true;
+  });
   useEffect(
     () => () => {
       generation.current++;
@@ -95,8 +121,46 @@ export function ReviewList() {
       ) : (
         <Button onClick={cancel}>Cancel remaining</Button>
       )}
+      <div className="space-y-2 text-sm">
+        <p>
+          Selected scope · {records.length}/{visible.length} apps with saved
+          counts · {failed.length} unavailable
+        </p>
+        {records.length > 0 && (
+          <p>
+            Historical totals · {totals.critical} critical · {totals.high} high
+            · {totals.medium} medium · {totals.low} low
+          </p>
+        )}
+        <label>
+          Show records{" "}
+          <select
+            aria-label="Show records"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            <option value="all">All</option>
+            <option value="priority">Saved critical or high</option>
+            <option value="missing">No saved findings</option>
+            <option value="failed">Failed to load</option>
+            <option value="notLoaded">Not loaded yet</option>
+          </select>
+        </label>
+        {failed.length > 0 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={active !== undefined}
+            onClick={() => void read(failed.map((a) => a.id))}
+          >
+            Retry unavailable apps
+          </Button>
+        )}
+        {!filtered.length && <p>No matching records in this view.</p>}
+      </div>
       <ol className="max-h-[50vh] overflow-y-auto scrollbar-on-hover divide-y">
-        {visible.map((a) => {
+        {filtered.map((a) => {
           const result = results[a.id];
           return (
             <li key={a.id} className="py-2 text-sm">

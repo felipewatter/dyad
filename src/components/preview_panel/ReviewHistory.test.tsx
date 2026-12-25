@@ -59,3 +59,32 @@ it("discards outstanding results when cancelled", async () => {
   expect(read).toHaveBeenCalledTimes(1);
   expect(screen.getAllByText("Not loaded")).toHaveLength(2);
 });
+it("aggregates only available records in the selected scope and retries failures alone", async () => {
+  const record = {
+    timestamp: "2026-01-01",
+    critical: 1,
+    high: 2,
+    medium: 0,
+    low: 0,
+  };
+  read
+    .mockResolvedValueOnce(record)
+    .mockRejectedValueOnce(Error("unavailable"))
+    .mockResolvedValueOnce({ ...record, critical: 0, high: 0, low: 3 });
+  render(<ReviewList />);
+  fireEvent.click(screen.getByText("Load saved counts"));
+  const retry = await screen.findByText("Retry unavailable apps");
+  screen.getByText(/1\/2 apps with saved counts · 1 unavailable/);
+  fireEvent.click(retry);
+  await screen.findByText(/1 critical · 2 high · 0 medium · 3 low/);
+  expect(read.mock.calls).toEqual([[1], [2], [2]]);
+  fireEvent.change(screen.getByLabelText("Show records"), {
+    target: { value: "priority" },
+  });
+  expect(screen.queryByText("B")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Collection"), {
+    target: { value: "5" },
+  });
+  screen.getByText(/0 critical · 0 high · 0 medium · 3 low/);
+  screen.getByText(/No matching records/);
+});
