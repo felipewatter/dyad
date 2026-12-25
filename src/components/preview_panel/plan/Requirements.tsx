@@ -155,6 +155,26 @@ export function Requirements({
   const keyFor = (id: string) =>
     "dyad:plan-review:v1:" + JSON.stringify([appId, chatId, revision, id]);
 
+  const criterionKey = (id: string, position: number, text: string) =>
+    keyFor(id) + ":criterion:" + JSON.stringify([position, text]);
+  useSyncExternalStore(subscribe, () =>
+    reviewable
+      ? JSON.stringify(
+          rows.map((r) =>
+            r.duplicate
+              ? null
+              : r.criteria.map((c, i) => decision(criterionKey(r.id, i, c))),
+          ),
+        )
+      : "",
+  );
+  const criteria = reviewable
+    ? rows.flatMap((r) =>
+        r.duplicate
+          ? []
+          : r.criteria.map((c, i) => decision(criterionKey(r.id, i, c))),
+      )
+    : [];
   async function link() {
     setState("loading");
     setSpecs(undefined);
@@ -171,7 +191,7 @@ export function Requirements({
       [
         JSON.stringify(
           {
-            version: 2,
+            version: 3,
             chatId,
             appId,
             revision,
@@ -180,6 +200,14 @@ export function Requirements({
             scope: "app folder",
             requirements: rows.map((row) => ({
               ...row,
+              manualCriteriaReview:
+                reviewable && !row.duplicate
+                  ? row.criteria.map((criterion, i) => ({
+                      criterion,
+                      position: i + 1,
+                      decision: decision(criterionKey(row.id, i, criterion)),
+                    }))
+                  : null,
               manualPlanReview:
                 reviewable && !row.duplicate ? decision(keyFor(row.id)) : null,
             })),
@@ -240,6 +268,18 @@ export function Requirements({
               device. They do not verify code or test execution.
             </p>
           )}
+          {criteria.length > 0 && (
+            <p>
+              Criteria manually accepted ·{" "}
+              {criteria.filter((v) => v === "Manually accepted").length}/
+              {criteria.length} · Blocked or needs changes ·{" "}
+              {
+                criteria.filter((v) => v === "Blocked" || v === "Needs changes")
+                  .length
+              }
+              . Excludes duplicate IDs.
+            </p>
+          )}
           {rows.map((r, i) => (
             <div key={i} className="border-t py-2 break-words">
               <strong>
@@ -247,7 +287,16 @@ export function Requirements({
               </strong>
               <ul className="list-disc pl-4">
                 {r.criteria.map((c, j) => (
-                  <li key={j}>{c}</li>
+                  <li key={j}>
+                    {c}
+                    {reviewable && !r.duplicate && (
+                      <ManualReview
+                        key={criterionKey(r.id, j, c)}
+                        storageKey={criterionKey(r.id, j, c)}
+                        id={"criterion " + (j + 1) + " of " + r.id}
+                      />
+                    )}
+                  </li>
                 ))}
               </ul>
               <p>

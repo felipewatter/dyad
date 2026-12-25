@@ -111,3 +111,35 @@ it("withholds manual review on proposals and duplicate IDs", () => {
     view.unmount();
   }
 });
+it("records each acceptance criterion independently and invalidates edited criteria", () => {
+  const panel = (first: string) => (
+    <Requirements
+      content={"- [ ] [REQ-X] Goal\n  - " + first + "\n  - Saves"}
+      accepted
+      appId={2}
+      chatId={6}
+      revision="r1"
+    />
+  );
+  const view = render(panel("Saves"));
+  try {
+    const choice = (n: number) =>
+      screen.getByLabelText(
+        "Manual review for criterion " + n + " of REQ-X",
+      ) as HTMLSelectElement;
+    fireEvent.change(choice(1), { target: { value: "Manually accepted" } });
+    fireEvent.change(choice(2), { target: { value: "Blocked" } });
+    screen.getByText(/accepted · 1\/2 · Blocked or needs changes · 1/);
+    expect(
+      (screen.getByLabelText("Manual review for REQ-X") as HTMLSelectElement)
+        .value,
+    ).toBe("Not reviewed");
+    view.rerender(panel("Exports"));
+    expect(choice(1).value).toBe("Not reviewed");
+    expect(choice(2).value).toBe("Blocked");
+    screen.getByText(/Unverified/);
+  } finally {
+    view.unmount();
+    localStorage.clear();
+  }
+});
