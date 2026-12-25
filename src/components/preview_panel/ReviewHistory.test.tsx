@@ -109,3 +109,42 @@ it("exports only scope totals with explicit missing coverage and no identifiers"
   expect(JSON.stringify(result)).not.toMatch(/confidential|private|2026/);
   expect(reviewSummary([null, "error"]).totals).toBeNull();
 });
+it("groups saved records by age without exporting timestamps or treating missing records as old", () => {
+  const base = { critical: 0, high: 0, medium: 0, low: 0 };
+  const now = Date.parse("2026-05-31T00:00:00Z");
+  const values = [
+    "2026-05-01T00:00:00Z",
+    "2026-05-01T00:00:01Z",
+    "2030-01-01",
+    "bad",
+  ].map((timestamp) => ({ ...base, timestamp }));
+  const summary = reviewSummary([...values, null, undefined, "error"], now);
+  expect(summary.ages).toEqual({
+    windowDays: 30,
+    recent: 1,
+    older: 1,
+    unknown: 2,
+  });
+  expect(JSON.stringify(summary)).not.toMatch(/2026|2030|bad/);
+});
+it("filters by age without changing selected totals or reading again", async () => {
+  const record = { critical: 1, high: 0, medium: 0, low: 0 };
+  read
+    .mockResolvedValueOnce({ ...record, timestamp: "2001-01-01" })
+    .mockResolvedValueOnce({ ...record, timestamp: "invalid" });
+  render(<ReviewList />);
+  fireEvent.click(screen.getByText("Load saved counts"));
+  await screen.findByText(/1 at least 30 days · 1 unknown/);
+  fireEvent.change(screen.getByLabelText("Show records"), {
+    target: { value: "older" },
+  });
+  expect(screen.queryByText("B")).toBeNull();
+  screen.getByText("A");
+  fireEvent.change(screen.getByLabelText("Show records"), {
+    target: { value: "unknown" },
+  });
+  screen.getByText("B");
+  expect(screen.queryByText("A")).toBeNull();
+  screen.getByText(/2 critical/);
+  expect(read).toHaveBeenCalledTimes(2);
+});

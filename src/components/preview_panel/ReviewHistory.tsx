@@ -32,10 +32,18 @@ export function ReviewHistory() {
   );
 }
 
+function ageGroup(value: ReviewCounts, now: number) {
+  const age = now - Date.parse(value.timestamp);
+  if (!Number.isFinite(age) || age < 0) return "unknown";
+  return age >= 30 * 86400000 ? "older" : "recent";
+}
+
 export function reviewSummary(
   values: (ReviewCounts | null | undefined | "error")[],
+  now = Date.now(),
 ) {
   const coverage = { available: 0, unavailable: 0, missing: 0, unread: 0 };
+  const ages = { recent: 0, older: 0, unknown: 0 };
   const totals = { critical: 0, high: 0, medium: 0, low: 0 };
   for (const value of values) {
     if (value === undefined) coverage.unread++;
@@ -43,12 +51,14 @@ export function reviewSummary(
     else if (value === null) coverage.missing++;
     else {
       coverage.available++;
+      ages[ageGroup(value, now)]++;
       for (const k of Object.keys(totals) as (keyof typeof totals)[])
         totals[k] += value[k];
     }
   }
   return {
-    version: 1,
+    version: 2,
+    ages: { windowDays: 30, ...ages },
     scope: "selected apps, historical counts only",
     projects: values.length,
     coverage,
@@ -69,7 +79,11 @@ export function ReviewList() {
     (a) => !scope || String(a.collectionId) === scope,
   );
   const failed = visible.filter((a) => results[a.id] === "error");
-  const summary = reviewSummary(visible.map((a) => results[a.id]));
+  const [asOf, setAsOf] = useState(Date.now);
+  const summary = reviewSummary(
+    visible.map((a) => results[a.id]),
+    asOf,
+  );
   const { totals } = summary;
   function download() {
     const link = document.createElement("a");
@@ -87,6 +101,8 @@ export function ReviewList() {
   }
   const filtered = visible.filter((a) => {
     const value = results[a.id];
+    if (filter === "older" || filter === "unknown")
+      return !!value && value !== "error" && ageGroup(value, asOf) === filter;
     if (filter === "missing") return value === null;
     if (filter === "failed") return value === "error";
     if (filter === "notLoaded") return value === undefined;
@@ -117,6 +133,7 @@ export function ReviewList() {
         value = "error";
       }
       if (id !== generation.current) return;
+      setAsOf(Date.now());
       setResults((old) => ({ ...old, [appId]: value }));
     }
     setActive(undefined);
@@ -162,6 +179,13 @@ export function ReviewList() {
         </Button>
         {totals && (
           <p>
+            Age at last read · {summary.ages.recent} under 30 days ·{" "}
+            {summary.ages.older} at least 30 days · {summary.ages.unknown}{" "}
+            unknown
+          </p>
+        )}
+        {totals && (
+          <p>
             Historical totals · {totals.critical} critical · {totals.high} high
             · {totals.medium} medium · {totals.low} low
           </p>
@@ -175,6 +199,8 @@ export function ReviewList() {
           >
             <option value="all">All</option>
             <option value="priority">Saved critical or high</option>
+            <option value="older">At least 30 days old</option>
+            <option value="unknown">Unknown age</option>
             <option value="missing">No saved findings</option>
             <option value="failed">Failed to load</option>
             <option value="notLoaded">Not loaded yet</option>
@@ -220,7 +246,11 @@ export function ReviewList() {
                 "No saved findings available"
               ) : (
                 <>
-                  <div>{new Date(result.timestamp).toLocaleString()}</div>
+                  <div>
+                    {ageGroup(result, asOf) === "unknown"
+                      ? "Date unavailable"
+                      : new Date(result.timestamp).toLocaleString()}
+                  </div>
                   <p>
                     Critical {result.critical} · High {result.high} · Medium{" "}
                     {result.medium} · Low {result.low}
