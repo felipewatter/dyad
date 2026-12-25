@@ -1,3 +1,4 @@
+import { DisplayTransfer } from "@/components/settings/DisplayTransfer";
 import { ShellExperimentSwitch } from "@/components/ShellExperimentSwitch";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTheme } from "../contexts/ThemeContext";
@@ -491,6 +492,7 @@ export function GeneralSettings({ appVersion }: { appVersion: string | null }) {
       </div>
 
       <LanguageSelector />
+      <DisplayTransfer />
       <div id={SETTING_IDS.showSystemResourceUsage}>
         <SystemResourceUsageSwitch />
       </div>

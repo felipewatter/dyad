@@ -1,0 +1,57 @@
+import { expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  displayPreferences,
+  exportDisplay,
+  importDisplay,
+} from "@/lib/display_preferences";
+import { DisplayTransfer } from "./DisplayTransfer";
+const { save } = vi.hoisted(() => ({ save: vi.fn() }));
+vi.mock("@/hooks/useSettings", () => ({
+  useSettings: () => ({ settings: {}, updateSettings: save }),
+}));
+function file(contents: string) {
+  return new File([contents], "settings.json", { type: "application/json" });
+}
+it("exports only allowlisted values and rejects changes, unexpected keys and invalid versions", async () => {
+  const data = displayPreferences({
+    zoomLevel: "110",
+    autoApproveChanges: true,
+    selectedThemeId: "private",
+  });
+  const text = await exportDisplay(data);
+  expect(text).not.toMatch(/private|autoApproveChanges/);
+  expect(await importDisplay(file(text))).toEqual(data);
+  const bundle = JSON.parse(text);
+  for (const bad of [
+    { ...bundle, version: 2 },
+    { ...bundle, preferences: { ...data, zoomLevel: "125" } },
+    { ...bundle, preferences: { ...data, enableShellTool: true } },
+    { ...bundle, extra: 1 },
+  ]) {
+    await expect(importDisplay(file(JSON.stringify(bad)))).rejects.toThrow();
+  }
+  await expect(importDisplay(file("x".repeat(5000)))).rejects.toThrow(
+    /Oversized/,
+  );
+});
+it("allows a dry run and discard before an explicit narrow update", async () => {
+  const next = displayPreferences({ zoomLevel: "125" });
+  const text = await exportDisplay(next);
+  const view = render(<DisplayTransfer />);
+  try {
+    const select = () =>
+      fireEvent.change(screen.getByLabelText("Review a local file"), {
+        target: { files: [file(text)] },
+      });
+    select();
+    await screen.findByText("125");
+    fireEvent.click(screen.getByText("Discard"));
+    expect(save).not.toHaveBeenCalled();
+    select();
+    fireEvent.click(await screen.findByText("Apply incoming preferences"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(next));
+  } finally {
+    view.unmount();
+  }
+});
