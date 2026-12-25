@@ -190,10 +190,76 @@
     }
   }
 
+  // On-demand review of the current document only. Return counts, never
+  // text, URLs, form values, snippets, IDs or screenshots.
+  function inspectPage(requestId) {
+    const counts = { alt: 0, label: 0, button: 0, heading: 0, overflow: 0 };
+    const root = document.documentElement;
+    const walker = document.createTreeWalker(root, 1);
+    let scanned = 0;
+    let heading = 0;
+    let node;
+    while (scanned < 3000 && (node = walker.nextNode())) {
+      scanned++;
+      if (node.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+      const name =
+        node.getAttribute("aria-label")?.trim() ||
+        node.getAttribute("aria-labelledby")?.trim() ||
+        node.getAttribute("title")?.trim();
+      if (
+        node.matches(
+          'img:not([alt]):not([role="presentation"]):not([role="none"])',
+        ) &&
+        !name
+      )
+        counts.alt++;
+      if (
+        node.matches(
+          'input:not([type="hidden"]):not([type="submit"]):not([type="reset"]):not([type="button"]):not([type="image"]),select,textarea',
+        ) &&
+        !name &&
+        !node.labels?.length
+      )
+        counts.label++;
+      if (
+        node.matches("button") &&
+        !name &&
+        !node.textContent?.trim() &&
+        !node.querySelector("img[alt]")
+      )
+        counts.button++;
+      if (node.matches("h1,h2,h3,h4,h5,h6")) {
+        const level = Number(node.tagName.slice(1));
+        if (heading && level > heading + 1) counts.heading++;
+        heading = level;
+      }
+    }
+    counts.overflow = Math.max(0, root.scrollWidth - root.clientWidth);
+    window.parent.postMessage(
+      {
+        type: "dyad-quality-result",
+        requestId,
+        counts,
+        scanned,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        partial: scanned === 3000 && !!walker.nextNode(),
+      },
+      "*",
+    );
+  }
+
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
 
-    if (event.data.type === "dyad-take-screenshot") {
+    if (
+      event.data?.type === "dyad-inspect-quality" &&
+      typeof event.data.requestId === "string" &&
+      event.data.requestId.length <= 64
+    ) {
+      inspectPage(event.data.requestId);
+    }
+    if (event.data?.type === "dyad-take-screenshot") {
       handleScreenshotRequest(event.data.requestId);
     }
   });

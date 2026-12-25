@@ -1,3 +1,4 @@
+import { useQualityReview } from "./useQualityReview";
 import { PreviewAuthBanner } from "./PreviewAuthBanner";
 import { selectedAppIdAtom } from "@/atoms/appAtoms";
 import { currentTestRunStateAtom } from "@/atoms/testRuntimeAtoms";
@@ -355,6 +356,16 @@ export const PreviewIframe = ({
 
   // Device mode state
   const deviceMode: DeviceMode = settings?.previewDeviceMode ?? "desktop";
+  const review = useQualityReview(
+    iframeRef,
+    appUrl,
+    JSON.stringify([
+      previewRuntimeAppId,
+      iframeState.iframeEpoch,
+      currentHistoryUrl,
+      deviceMode,
+    ]),
+  );
   const [isDevicePopoverOpen, setIsDevicePopoverOpen] = useState(false);
   const {
     mutateAsync: createCloudSandboxShareLink,
@@ -935,7 +946,10 @@ export const PreviewIframe = ({
       handleReload,
     ],
   );
-  componentMessageHandlerRef.current = handleComponentMessage;
+  componentMessageHandlerRef.current = (event) => {
+    if (event.data?.type === "dyad-quality-result") review.receive(event);
+    else handleComponentMessage(event);
+  };
 
   // Get current styles when component is selected for visual editing
   useEffect(() => {
@@ -1580,6 +1594,12 @@ export const PreviewIframe = ({
                   </DropdownMenuItem>
                 )}
                 {!showOpenBrowser && <DropdownMenuSeparator />}
+                <DropdownMenuItem
+                  disabled={!iframeSrc || annotatorMode || review.pending}
+                  onClick={review.inspect}
+                >
+                  Check accessibility and layout
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={onCleanRestart}>
                   <Cog size={16} />
                   <div className="flex flex-col">
@@ -1635,6 +1655,7 @@ export const PreviewIframe = ({
       />
 
       <div className="relative flex-grow overflow-hidden">
+        {review.panel}
         {!loading && errorMessage && (
           <PreviewErrorBanner
             key={`${errorMessage.source}:${errorMessage.message}`}
@@ -1698,6 +1719,7 @@ export const PreviewIframe = ({
                   sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-orientation-lock allow-pointer-lock allow-presentation allow-downloads"
                   data-testid="preview-iframe-element"
                   onLoad={() => {
+                    review.close();
                     onIframeLoaded();
                   }}
                   ref={handleIframeRef}
