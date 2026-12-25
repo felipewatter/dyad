@@ -242,14 +242,12 @@ export function ChatInput({ chatId }: { chatId?: number }) {
   const decideConsent = async (
     consent: PendingToolConsent,
     decision: "accept-once" | "accept-always" | "decline",
-    repeatRead?: true,
+    repeatRead?: true | 1 | 5,
   ) => {
     await userInputReadModel.respond(consent.requestId, {
       kind: consent.kind === "mcp" ? "mcp-consent" : "agent-consent",
       decision,
-      ...(repeatRead && consent.kind === "agent"
-        ? { repeatRead: true as const }
-        : {}),
+      ...(repeatRead && consent.kind === "agent" ? { repeatRead } : {}),
     });
   };
 

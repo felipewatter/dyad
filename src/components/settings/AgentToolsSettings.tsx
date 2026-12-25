@@ -29,11 +29,15 @@ export function AgentToolsSettings() {
     setRevoke("busy");
     try {
       await ipc.agent.revokeTemporaryReads();
+      setTemporary(undefined);
       setRevoke("done");
     } catch {
       setRevoke("failed");
     }
   }
+  const [temporary, setTemporary] = useState<Awaited<
+    ReturnType<typeof ipc.agent.temporaryReadHistory>
+  > | null>();
   const history = settings?.agentConsentHistory ?? [];
   const [search, setSearch] = useState("");
   const visible = history.filter((item) =>
@@ -75,6 +79,36 @@ export function AgentToolsSettings() {
 
   return (
     <div className="space-y-6">
+      <div className="text-sm">
+        <button
+          type="button"
+          className="underline"
+          onClick={() =>
+            void ipc.agent
+              .temporaryReadHistory()
+              .then(setTemporary, () => setTemporary(null))
+          }
+        >
+          Refresh temporary read history
+        </button>
+        {temporary === null && <p role="alert">History unavailable</p>}
+        {temporary && (
+          <>
+            <p>
+              Last 50 events in this session. Expiry is recorded when checked.
+              This history does not show current access.
+            </p>
+            <ol className="max-h-40 overflow-y-auto scrollbar-on-hover">
+              {temporary.map((e, i) => (
+                <li key={i}>
+                  {new Date(e.at).toLocaleString()} · {e.tool} · {e.event}{" "}
+                  {e.minutes > 0 && e.minutes + " min"}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </div>
       <p className="text-sm text-muted-foreground">
         {t("agentPermissions.description")}
       </p>

@@ -26,7 +26,7 @@ interface AgentConsentBannerProps {
   consent: PendingToolConsent;
   onDecision: (
     decision: "accept-once" | "accept-always" | "decline",
-    repeatRead?: true,
+    repeatRead?: true | 1 | 5,
   ) => void;
   onClose: () => void;
   /** Total number of consents in the queue */
@@ -212,6 +212,16 @@ export function AgentConsentBanner({
           !consent.confirmation &&
           consent.allowAlways !== false && (
             <div className="ml-6 my-2">
+              {([1, 5] as const).map((minutes) => (
+                <Button
+                  key={minutes}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onDecision("accept-once", minutes)}
+                >
+                  Approve for {minutes} min
+                </Button>
+              ))}
               <Button
                 size="sm"
                 variant="outline"

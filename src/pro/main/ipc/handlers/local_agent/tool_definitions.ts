@@ -296,7 +296,7 @@ export async function requireAgentToolConsent(
   params: {
     chatId: number;
     toolName: AgentToolName;
-    grantRepeatRead?: () => void;
+    grantRepeatRead?: (minutes?: 1 | 5 | 10) => void;
     confirmation?: "shell-approval" | "shell-review-retry";
     toolDescription?: string | null;
     inputPreview?: string | null;
@@ -363,7 +363,9 @@ export async function requireAgentToolConsent(
       getAgentToolConsent(params.toolName) !== "ask"
     )
       return false;
-    params.grantRepeatRead?.();
+    params.grantRepeatRead?.(
+      response.repeatRead === true ? 10 : response.repeatRead,
+    );
   }
   return response?.kind === "agent-consent" && response.decision !== "decline";
 }
@@ -1026,6 +1028,7 @@ export function buildAgentToolSet(
                     DyadErrorKind.Precondition,
                   );
                 }
+                if (reused) repeat?.reuse();
                 const appName = processedArgs.app_name?.toLowerCase();
                 targetAppPath =
                   (appName && readCtx.referencedApps.get(appName)) ||

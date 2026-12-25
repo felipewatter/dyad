@@ -279,7 +279,7 @@ export interface AgentContext {
    */
   resyncResponseFromDb?: () => Promise<void>;
   requireConsent: (params: {
-    grantRepeatRead?: () => void;
+    grantRepeatRead?: (minutes?: 1 | 5 | 10) => void;
     toolName: string;
     confirmation?: "shell-approval" | "shell-review-retry";
     toolDescription?: string | null;

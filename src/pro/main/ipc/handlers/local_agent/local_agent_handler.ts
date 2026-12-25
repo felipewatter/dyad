@@ -1234,7 +1234,7 @@ export async function handleLocalAgentStream(
         sendChunk(fullResponse);
       },
       requireConsent: async (params: {
-        grantRepeatRead?: () => void;
+        grantRepeatRead?: (minutes?: 1 | 5 | 10) => void;
         toolName: string;
         confirmation?: "shell-approval" | "shell-review-retry";
         toolDescription?: string | null;

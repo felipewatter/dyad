@@ -183,6 +183,8 @@ it("keeps temporary read approval separate from always and once", () => {
   const view = render(panel(false));
   expect(screen.queryByText(/10 minutes/)).toBeNull();
   view.rerender(panel(true));
+  fireEvent.click(screen.getByText("Approve for 1 min"));
+  expect(choose).toHaveBeenCalledWith("accept-once", 1);
   fireEvent.click(screen.getByText(/Allow this read/));
   expect(choose).toHaveBeenCalledWith("accept-once", true);
 });

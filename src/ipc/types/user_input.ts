@@ -103,7 +103,9 @@ export const UserInputResponseSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("agent-consent"),
     decision: ConsentDecisionSchema,
-    repeatRead: z.literal(true).optional(),
+    repeatRead: z
+      .union([z.literal(true), z.literal(1), z.literal(5)])
+      .optional(),
   }),
   z.object({
     kind: z.literal("questionnaire"),

@@ -70,3 +70,34 @@ it("revokes already issued and pending reads, without disabling a fresh approval
   expect(fresh.valid()).toBe(true);
   expect(pending.valid()).toBe(false);
 });
+
+import { temporaryReadHistory } from "./turn_reads";
+it.each([1, 5, 10] as const)(
+  "honors %i minute approvals and records events without arguments",
+  (minutes) => {
+    let now = 0;
+    const read = createTurnReads(
+      () => now,
+      () => now,
+    )(ctx, "read_file", { path: "README.md" })!;
+    read.grant(minutes);
+    now = minutes * 60000 - 1;
+    expect(read.valid()).toBe(true);
+    read.reuse();
+    now++;
+    expect(read.valid()).toBe(false);
+    expect(
+      temporaryReadHistory()
+        .slice(0, 3)
+        .map((x) => x.event),
+    ).toEqual(["expired", "reused", "granted"]);
+    expect(JSON.stringify(temporaryReadHistory())).not.toContain("README.md");
+  },
+);
+it("bounds temporary read history and does not expose internal entries", () => {
+  for (let i = 0; i < 55; i++) revokeTurnReads();
+  const history = temporaryReadHistory();
+  expect(history).toHaveLength(50);
+  history[0].tool = "modified";
+  expect(temporaryReadHistory()[0].tool).toBe("all");
+});

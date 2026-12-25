@@ -13,17 +13,32 @@ type Context = Pick<
 >;
 // Rotate a process-local marker without retaining turns, paths or arguments.
 let generation = Symbol();
+type Event = {
+  at: number;
+  event: "granted" | "expired" | "revoked-all" | "reused";
+  tool: string;
+  minutes: number;
+};
+const events: Event[] = [];
+function record(item: Event) {
+  events.unshift(item);
+  events.length = Math.min(events.length, 50);
+}
+export function temporaryReadHistory() {
+  return events.map((e) => ({ ...e }));
+}
 export function revokeTurnReads() {
   generation = Symbol();
+  record({ at: Date.now(), event: "revoked-all", tool: "all", minutes: 0 });
 }
-const duration = 10 * 60_000;
+
 export function createTurnReads(
   clock = () => performance.now(),
   wall = Date.now,
 ) {
   const entries = new Map<
     string,
-    { start: number; at: number; generation: symbol }
+    { start: number; at: number; generation: symbol; minutes: number }
   >();
   return (ctx: Context, tool: string, input: unknown) => {
     if (
@@ -68,15 +83,32 @@ export function createTurnReads(
     let requested = false;
     return {
       requested: () => requested,
-      grant() {
+      grant(minutes: 1 | 5 | 10 = 10) {
         requested = true;
-        if (!ctx.abortSignal?.aborted && opened === generation)
-          entries.set(key, { start: clock(), at: wall(), generation });
+        if (
+          !ctx.abortSignal?.aborted &&
+          opened === generation &&
+          [1, 5, 10].includes(minutes)
+        ) {
+          entries.set(key, { start: clock(), at: wall(), generation, minutes });
+          record({ at: Date.now(), event: "granted", tool, minutes });
+        }
+      },
+      reuse() {
+        const entry = entries.get(key);
+        if (entry && entry.generation === generation)
+          record({
+            at: Date.now(),
+            event: "reused",
+            tool,
+            minutes: entry.minutes,
+          });
       },
       valid() {
         const entry = entries.get(key);
         if (!entry || entry.generation !== generation || opened !== generation)
           return false;
+        const duration = entry.minutes * 60_000;
         const elapsed = clock() - entry.start;
         const age = wall() - entry.at;
         if (
@@ -86,6 +118,12 @@ export function createTurnReads(
           age < 0 ||
           age >= duration
         ) {
+          record({
+            at: Date.now(),
+            event: "expired",
+            tool,
+            minutes: entry.minutes,
+          });
           entries.delete(key);
           return false;
         }

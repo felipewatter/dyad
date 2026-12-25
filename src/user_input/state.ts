@@ -95,7 +95,7 @@ export type UserInputResponse =
   | {
       kind: "mcp-consent" | "agent-consent";
       decision: ConsentDecision;
-      repeatRead?: true;
+      repeatRead?: true | 1 | 5;
     }
   | { kind: "questionnaire"; answers: Record<string, string> | null }
   | {

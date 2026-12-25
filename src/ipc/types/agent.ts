@@ -218,6 +218,18 @@ export type SubagentActivity = z.infer<typeof SubagentActivitySchema>;
 // =============================================================================
 
 export const agentContracts = {
+  temporaryReadHistory: defineContract({
+    channel: "agent:temporary-read-history",
+    input: z.void(),
+    output: z.array(
+      z.object({
+        at: z.number(),
+        event: z.enum(["granted", "expired", "revoked-all", "reused"]),
+        tool: z.string(),
+        minutes: z.number(),
+      }),
+    ),
+  }),
   revokeTemporaryReads: defineContract({
     channel: "agent:revoke-temporary-reads",
     input: z.void(),
