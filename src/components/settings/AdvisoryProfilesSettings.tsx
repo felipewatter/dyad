@@ -1,3 +1,4 @@
+import { ProfileDraft } from "./ProfileDraft";
 import { useEffect, useState } from "react";
 import { useSettings } from "@/hooks/useSettings";
 import { useAppCollections } from "@/hooks/useAppCollections";
@@ -171,6 +172,7 @@ export function AdvisoryProfilesSettings() {
           Could not save. Review the latest settings and try again.
         </p>
       )}
+      <ProfileDraft source={selected} />
     </section>
   );
 }
