@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as path from "path";
 import * as fs from "fs/promises";
 import { app } from "electron";
@@ -64,8 +65,13 @@ export class BackupManager {
     const currentVersion = app.getVersion();
     const lastVersion = await this.getLastRunVersion();
 
-    if (lastVersion === null) {
-      logger.info("No previous version found, skipping backup");
+    if (
+      lastVersion === null &&
+      !(await this.fileExists(this.settingsFilePath)) &&
+      !(await this.fileExists(this.dbFilePath))
+    ) {
+      // Seed upgrade detection on first launch without creating an empty backup.
+      await this.saveCurrentVersion(currentVersion);
       return;
     }
 
@@ -81,7 +87,7 @@ export class BackupManager {
     logger.debug("Backup directory created/verified");
 
     logger.info(`Version upgrade detected: ${lastVersion} → ${currentVersion}`);
-    await this.createBackup(`upgrade_from_${lastVersion}`);
+    await this.createBackup(`upgrade_from_${lastVersion ?? "unknown"}`);
 
     // Save current version
     await this.saveCurrentVersion(currentVersion);
@@ -322,7 +328,8 @@ export class BackupManager {
     try {
       await fs.access(filePath);
       return true;
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       return false;
     }
   }
@@ -378,8 +385,12 @@ export class BackupManager {
       const version = await fs.readFile(versionFile, "utf8");
       const trimmedVersion = version.trim();
       logger.debug(`Last run version retrieved: ${trimmedVersion}`);
-      return trimmedVersion;
-    } catch {
+      // The marker becomes part of a directory name. Treat invalid data as unknown.
+      return /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(trimmedVersion)
+        ? trimmedVersion
+        : null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       logger.debug("No previous version file found");
       return null;
     }
@@ -390,7 +401,13 @@ export class BackupManager {
    */
   private async saveCurrentVersion(version: string): Promise<void> {
     const versionFile = path.join(this.userDataPath, ".last_version");
-    await fs.writeFile(versionFile, version, "utf8");
+    const temporary = versionFile + "." + randomUUID();
+    try {
+      await fs.writeFile(temporary, version, { flag: "wx" });
+      await fs.rename(temporary, versionFile);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
     logger.debug(`Current version saved: ${version}`);
   }
 }
