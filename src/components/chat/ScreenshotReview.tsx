@@ -9,7 +9,13 @@ import {
 import { Button } from "../ui/button";
 
 type Shots = Map<string, string>;
-export function ScreenshotReview({ shots }: { shots: Shots }) {
+export function ScreenshotReview({
+  shots,
+  appId,
+}: {
+  shots: Shots;
+  appId?: number | null;
+}) {
   const [open, setOpen] = useState(false);
   if (shots.size < 2) return null;
   return (
@@ -24,7 +30,13 @@ export function ScreenshotReview({ shots }: { shots: Shots }) {
           account and viewport yourself. Saved images do not record those
           conditions or establish a test pass.
         </DialogDescription>
-        {open && <Comparison key={JSON.stringify([...shots])} shots={shots} />}
+        {open && (
+          <Comparison
+            key={JSON.stringify([...shots])}
+            shots={shots}
+            appId={appId}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -135,11 +147,30 @@ function Diff({
   );
 }
 
-export function Comparison({ shots }: { shots: Shots }) {
+export function Comparison({
+  shots,
+  appId,
+}: {
+  shots: Shots;
+  appId?: number | null;
+}) {
   const images = useRef<Array<HTMLImageElement | null>>([]);
   const commits = [...shots.keys()];
-  const [base, setBase] = useState(commits[1]);
-  const [candidate, setCandidate] = useState(commits[0]);
+  const key = "dyad:reviewed-baseline:v1:" + appId;
+  const [saved, setSaved] = useState(() => {
+    try {
+      return appId ? localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [notice, setNotice] = useState("");
+  const [base, setBase] = useState(
+    saved && shots.has(saved) ? saved : commits[1],
+  );
+  const [candidate, setCandidate] = useState(
+    base === commits[0] ? commits[1] : commits[0],
+  );
   const [approved, setApproved] = useState(false);
   const [split, setSplit] = useState(50);
   const [sizes, setSizes] = useState<Record<string, string>>({});
@@ -228,6 +259,61 @@ export function Comparison({ shots }: { shots: Shots }) {
           ? "Return to side by side"
           : "Use reference for this comparison"}
       </Button>
+      {appId && (
+        <div className="space-y-1 text-sm">
+          <p>
+            {saved
+              ? shots.has(saved)
+                ? "Saved reference commit · " + saved.slice(0, 12)
+                : "Saved reference unavailable. Review a replacement."
+              : "No saved reference."}{" "}
+            Only the commit selection is remembered on this device. Recheck the
+            image and capture conditions each time.
+          </p>
+          {overlay && saved !== base && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                try {
+                  if (localStorage.getItem(key) !== saved) throw Error();
+                  localStorage.setItem(key, base);
+                  setSaved(base);
+                  setNotice("");
+                } catch {
+                  setNotice(
+                    "Could not update the reference. Close and reopen the comparison.",
+                  );
+                }
+              }}
+            >
+              {saved
+                ? "Replace saved reference"
+                : "Remember reviewed reference"}
+            </Button>
+          )}
+          {saved && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                try {
+                  if (localStorage.getItem(key) !== saved) throw Error();
+                  localStorage.removeItem(key);
+                  setSaved(null);
+                  setApproved(false);
+                  setNotice("");
+                } catch {
+                  setNotice(
+                    "Could not update the reference. Close and reopen the comparison.",
+                  );
+                }
+              }}
+            >
+              Forget saved reference
+            </Button>
+          )}
+          {notice && <p role="alert">{notice}</p>}
+        </div>
+      )}
       {overlay && <Diff images={images} />}
       {overlay && (
         <label>

@@ -76,3 +76,45 @@ it("clears the diff when changing the reference", () => {
   });
   expect(screen.queryByLabelText("Changed pixels")).toBeNull();
 });
+it("remembers the reviewed commit only for its project, never auto-approves", () => {
+  const mount = (appId: number) =>
+    render(<Comparison shots={shots} appId={appId} />);
+  try {
+    let v = mount(1);
+    fireEvent.change(screen.getByLabelText("Reference commit"), {
+      target: { value: "third" },
+    });
+    load("Reference screenshot", 800);
+    load("Candidate screenshot", 800);
+    fireEvent.click(screen.getByText("Use reference for this comparison"));
+    fireEvent.click(screen.getByText("Remember reviewed reference"));
+    v.unmount();
+    v = mount(2);
+    screen.getByText(/No saved reference/);
+    v.unmount();
+    v = mount(1);
+    expect(
+      (screen.getByLabelText("Reference commit") as HTMLSelectElement).value,
+    ).toBe("third");
+    expect(screen.queryByRole("slider")).toBeNull();
+    fireEvent.click(screen.getByText("Forget saved reference"));
+    screen.getByText(/No saved reference/);
+    v.unmount();
+  } finally {
+    localStorage.clear();
+  }
+});
+it("flags a missing reference and refuses to overwrite another window's selection", () => {
+  const key = "dyad:reviewed-baseline:v1:1";
+  try {
+    localStorage.setItem(key, "missing");
+    render(<Comparison shots={shots} appId={1} />);
+    screen.getByText(/Saved reference unavailable/);
+    localStorage.setItem(key, "third");
+    fireEvent.click(screen.getByText("Forget saved reference"));
+    screen.getByRole("alert");
+    expect(localStorage.getItem(key)).toBe("third");
+  } finally {
+    localStorage.clear();
+  }
+});
