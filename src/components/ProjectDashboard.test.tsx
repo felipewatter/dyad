@@ -1,0 +1,103 @@
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { vi, expect, it, afterEach } from "vitest";
+import { Portfolio } from "./ProjectDashboard";
+
+const { verify, production, openApp } = vi.hoisted(() => ({
+  verify: vi.fn(),
+  production: vi.fn(),
+  openApp: vi.fn(),
+}));
+vi.mock("@/ipc/types", () => ({
+  ipc: {
+    github: { verifyConnection: verify },
+    vercel: { productionSnapshot: production },
+  },
+}));
+vi.mock("@/hooks/useOpenApp", () => ({ useOpenApp: () => openApp }));
+vi.mock("@/hooks/useAppCollections", () => ({
+  useAppCollections: () => ({ collections: [{ id: 8, name: "Work" }] }),
+}));
+vi.mock("@/hooks/useLoadApps", () => ({
+  useLoadApps: () => ({
+    apps: [
+      {
+        id: 1,
+        name: "Alpha",
+        githubOrg: "org",
+        githubRepo: "store",
+        githubBranch: "release",
+        vercelTeamId: "team_A",
+        vercelProjectId: "shop",
+        collectionId: 8,
+        isFavorite: true,
+      },
+      { id: 2, name: "Beta", vercelTeamId: "team_B", vercelProjectId: "shop2" },
+      { id: 3, name: "Local" },
+    ],
+  }),
+}));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+it("filters by branch, favorites and collection and opens a local app without network checks", () => {
+  const close = vi.fn();
+  render(<Portfolio close={close} />);
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "RELEASE" } });
+  expect(screen.queryByText("Beta")).toBeNull();
+  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("collections"), {
+    target: { value: "8" },
+  });
+  expect(screen.queryByText("Local")).toBeNull();
+  fireEvent.change(screen.getByLabelText("collections"), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(screen.queryByText("Beta")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Local"));
+  expect(openApp).toHaveBeenCalledWith(3);
+  expect(close).toHaveBeenCalled();
+  expect(verify).not.toHaveBeenCalled();
+  expect(production).not.toHaveBeenCalled();
+});
+it("isolates provider errors and supports a targeted retry", async () => {
+  verify
+    .mockRejectedValueOnce(Error("private error"))
+    .mockResolvedValueOnce({ owner: "org", repo: "store", branch: "release" });
+  production.mockResolvedValueOnce({
+    teamId: "team_A",
+    projectId: "shop",
+    createdAt: 1000,
+    sha: "b".repeat(40),
+  });
+  render(<Portfolio close={vi.fn()} />);
+  const button = screen.getByLabelText("check GitHub Alpha");
+  fireEvent.click(button);
+  await screen.findByText(/unknown · checked/);
+  expect(screen.queryByText(/private error/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("check Vercel Alpha"));
+  await screen.findByText(/production.*bbbbbbbbbb/);
+  expect(screen.queryByText(/matched/)).toBeNull();
+  fireEvent.click(button);
+  await screen.findByText(/matched/);
+  expect(verify).toHaveBeenCalledWith({ appId: 1, requireSynced: true });
+  expect(production).toHaveBeenCalledTimes(1);
+});
+it("rejects snapshots from another team", async () => {
+  production.mockResolvedValueOnce({
+    teamId: "team_A",
+    projectId: "shop2",
+    createdAt: 1000,
+    sha: "b".repeat(40),
+  });
+  render(<Portfolio close={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText("check Vercel Beta"));
+  await screen.findByText(/unknown · checked/);
+  expect(screen.queryByText(/bbbbbbbbbb/)).toBeNull();
+});

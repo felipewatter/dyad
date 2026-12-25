@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "项目面板",
+    "scope": "按需检查连接。构建就绪并不表示该版本已上线。",
+    "search": "项目、仓库或分支",
+    "collections": "所有集合",
+    "providers": "所有提供商",
+    "favorites": "收藏",
+    "refresh": "刷新列表",
+    "checking": "检查中…",
+    "unknown": "未确认",
+    "empty": "无结果",
+    "local": "未列出关联的提供商",
+    "matched": "本地文件和提交一致",
+    "production": "生产构建已就绪",
+    "checked": "检查时间",
+    "unchecked": "尚未检查",
+    "check": "检查"
+  },
   "save": "保存",
   "cancel": "取消",
   "delete": "删除",

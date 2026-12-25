@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "프로젝트 대시보드",
+    "scope": "연결을 개별 확인합니다. 준비된 빌드가 현재 서비스 중인 버전과 다를 수 있습니다.",
+    "search": "프로젝트, 저장소 또는 브랜치",
+    "collections": "모든 컬렉션",
+    "providers": "모든 제공업체",
+    "favorites": "즐겨찾기",
+    "refresh": "목록 새로 고침",
+    "checking": "확인 중…",
+    "unknown": "확인 불가",
+    "empty": "결과 없음",
+    "local": "연결된 제공업체 없음",
+    "matched": "로컬 파일 및 커밋 일치",
+    "production": "프로덕션 빌드 준비됨",
+    "checked": "확인 시각",
+    "unchecked": "미확인",
+    "check": "확인"
+  },
   "save": "저장",
   "cancel": "취소",
   "delete": "삭제",

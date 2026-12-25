@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "Proje panosu",
+    "scope": "Her bağlantıyı istediğinizde denetleyin. Hazır bir sürüm yayında olmayabilir.",
+    "search": "Proje, depo veya dal",
+    "collections": "Tüm koleksiyonlar",
+    "providers": "Tüm sağlayıcılar",
+    "favorites": "Favoriler",
+    "refresh": "Listeyi yenile",
+    "checking": "Denetleniyor…",
+    "unknown": "Doğrulanamadı",
+    "empty": "Sonuç yok",
+    "local": "Sağlayıcı listelenmemiş",
+    "matched": "Yerel dosyalar ve sürüm eşleşti",
+    "production": "Hazır üretim derlemesi",
+    "checked": "Denetim",
+    "unchecked": "Denetlenmedi",
+    "check": "Denetle"
+  },
   "save": "Kaydet",
   "cancel": "İptal",
   "delete": "Sil",

@@ -1,3 +1,4 @@
+import { ProjectDashboard } from "./ProjectDashboard";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Folder, PlusCircle, Search, Star } from "lucide-react";
 import { useAtomValue } from "jotai";
@@ -130,6 +131,7 @@ export function AppList({ show }: { show?: boolean }) {
                 <Search size={16} />
                 {isHomePage && <span>Search apps…</span>}
               </Button>
+              <ProjectDashboard />
             </div>
 
             {loading ? (

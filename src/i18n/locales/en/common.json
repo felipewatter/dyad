@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "Project dashboard",
+    "scope": "Check each connection on demand. A ready build does not confirm which version is live.",
+    "search": "Project, repository or branch",
+    "collections": "All collections",
+    "providers": "All providers",
+    "favorites": "Favorites",
+    "refresh": "Reload list",
+    "checking": "Checking…",
+    "unknown": "Unverified",
+    "empty": "No matches",
+    "local": "No linked providers listed",
+    "matched": "Matched local files and commit",
+    "production": "Ready production build",
+    "checked": "Checked",
+    "unchecked": "Not checked",
+    "check": "Check"
+  },
   "save": "Save",
   "cancel": "Cancel",
   "delete": "Delete",

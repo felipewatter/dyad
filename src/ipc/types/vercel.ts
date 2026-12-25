@@ -159,6 +159,18 @@ export type CreateVercelProjectResult = z.infer<
 // =============================================================================
 
 export const vercelContracts = {
+  productionSnapshot: defineContract({
+    channel: "vercel:production-snapshot",
+    input: GetVercelDeploymentsParamsSchema,
+    output: z
+      .object({
+        projectId: z.string(),
+        teamId: z.string().nullable(),
+        createdAt: z.number(),
+        sha: z.string().nullable(),
+      })
+      .nullable(),
+  }),
   saveToken: defineContract({
     channel: "vercel:save-token",
     input: SaveVercelAccessTokenParamsSchema,

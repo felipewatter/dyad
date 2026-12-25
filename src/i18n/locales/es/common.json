@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "Panel de proyectos",
+    "scope": "Comprueba cada conexión a petición. Una compilación lista podría no estar activa.",
+    "search": "Proyecto, repositorio o rama",
+    "collections": "Todas las colecciones",
+    "providers": "Todos los proveedores",
+    "favorites": "Favoritos",
+    "refresh": "Recargar lista",
+    "checking": "Comprobando…",
+    "unknown": "Sin confirmar",
+    "empty": "Sin resultados",
+    "local": "Sin proveedores listados",
+    "matched": "Archivos y versión local coinciden",
+    "production": "Compilación lista para producción",
+    "checked": "Verificado",
+    "unchecked": "Sin verificar",
+    "check": "Verificar"
+  },
   "save": "Guardar",
   "cancel": "Cancelar",
   "delete": "Eliminar",

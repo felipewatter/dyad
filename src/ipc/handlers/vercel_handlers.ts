@@ -626,7 +626,50 @@ async function handleDisconnectVercelProject(
 }
 
 // --- Registration ---
+// The existing deployment list also persists a URL. Portfolio checks must
+// leave app metadata untouched, even when the latest deployment changed.
+export async function productionSnapshot(appId: number) {
+  const token = readSettings().vercelAccessToken?.value;
+  const app = await db.query.apps.findFirst({ where: eq(apps.id, appId) });
+  if (!token || !app?.vercelProjectId)
+    throw new DyadError(
+      "Check the Vercel connection.",
+      DyadErrorKind.Precondition,
+    );
+  const projectId = app.vercelProjectId;
+  const client = createVercelClient(token);
+  const result = await withVercelTeamScope(app.vercelTeamId, (teamId) =>
+    client.deployments.getDeployments(
+      {
+        projectId,
+        teamId,
+        limit: 1,
+        target: "production",
+        state: "READY",
+      },
+      { timeoutMs: 15000 },
+    ),
+  );
+  const latest = result.deployments?.[0];
+  if (
+    !latest ||
+    latest.target !== "production" ||
+    latest.readyState !== "READY"
+  )
+    return null;
+  const source = latest.meta?.githubCommitSha ?? latest.meta?.gitlabCommitSha;
+  return {
+    projectId,
+    teamId: app.vercelTeamId,
+    createdAt: latest.createdAt,
+    sha: source && /^[a-f0-9]{40}$/i.test(source) ? source : null,
+  };
+}
+
 export function registerVercelHandlers() {
+  createTypedHandler(vercelContracts.productionSnapshot, (_, { appId }) =>
+    productionSnapshot(appId),
+  );
   // DO NOT LOG this handler because tokens are sensitive
   createTypedHandler(vercelContracts.saveToken, async (event, params) => {
     await handleSaveVercelToken(event, params);

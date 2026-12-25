@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "Tableau des projets",
+    "scope": "Vérifiez chaque connexion à la demande. Une version prête peut ne pas être en ligne.",
+    "search": "Projet, dépôt ou branche",
+    "collections": "Toutes les collections",
+    "providers": "Tous les fournisseurs",
+    "favorites": "Favoris",
+    "refresh": "Actualiser la liste",
+    "checking": "Vérification…",
+    "unknown": "Non confirmé",
+    "empty": "Aucun résultat",
+    "local": "Aucun fournisseur répertorié",
+    "matched": "Fichiers et version locale identiques",
+    "production": "Version prête pour la production",
+    "checked": "Vérifié le",
+    "unchecked": "Non vérifié",
+    "check": "Vérifier"
+  },
   "save": "Enregistrer",
   "cancel": "Annuler",
   "delete": "Supprimer",

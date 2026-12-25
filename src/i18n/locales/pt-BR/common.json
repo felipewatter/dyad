@@ -1,4 +1,22 @@
 {
+  "portfolio": {
+    "title": "Painel de projetos",
+    "scope": "Confira cada conexão quando quiser. Uma versão pronta pode ainda não estar no ar.",
+    "search": "Projeto, repositório ou branch",
+    "collections": "Todas as coleções",
+    "providers": "Todos os provedores",
+    "favorites": "Favoritos",
+    "refresh": "Recarregar lista",
+    "checking": "Verificando…",
+    "unknown": "Sem confirmação",
+    "empty": "Nenhum resultado",
+    "local": "Sem provedores listados",
+    "matched": "Arquivos e versão local conferem",
+    "production": "Versão pronta para produção",
+    "checked": "Verificado em",
+    "unchecked": "Ainda não verificado",
+    "check": "Verificar"
+  },
   "save": "Salvar",
   "cancel": "Cancelar",
   "delete": "Excluir",
