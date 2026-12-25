@@ -540,7 +540,7 @@ function useDismissGithubBanner({
   }, [dispatch]);
 }
 
-async function checkLocalRevision(appId: number) {
+async function checkLocalRevision(appId: number, requireTests = false) {
   const revision = await cleanRevision(appId);
   const result = await ipc.misc.checkProblems({ appId: appId });
   if (result.outcome !== "passed" || result.problems.length) {
@@ -549,6 +549,39 @@ async function checkLocalRevision(appId: number) {
         ? "TypeScript errors found. Review Problems and retry."
         : "TypeScript check incomplete. Review Problems and retry.",
     );
+  }
+  if (requireTests) {
+    await cleanRevision(appId, revision);
+    const { specs } = await ipc.tests.listAppTests({ appId });
+    const files = new Set(specs.map((s) => s.file));
+    if (!files.size || files.size !== specs.length)
+      throw Error(
+        "No unambiguous test suite available. Review Tests before continuing.",
+      );
+    await cleanRevision(appId, revision);
+    const run = await ipc.tests.runAppTests({
+      appId,
+      testFiles: [...files],
+      parallel: false,
+    });
+    if (
+      run.appId !== appId ||
+      run.preflightRefused ||
+      run.infraError ||
+      run.results.length !== files.size ||
+      run.results.some(
+        (r) =>
+          !files.delete(r.file) ||
+          r.status !== "passed" ||
+          r.incomplete ||
+          !r.tests?.length ||
+          r.tests.some((t) => t.status !== "passed"),
+      ) ||
+      files.size
+    )
+      throw Error(
+        "Application tests failed or were incomplete. Review Tests before continuing.",
+      );
   }
   return cleanRevision(appId, revision);
 }
@@ -982,9 +1015,17 @@ function HostedDeploy({
       setRequired(true);
     }
   }
+  const [requireTests, setRequireTests] = useState(false);
   const quality = useMutation({
     mutationFn: async () => {
-      return checkLocalRevision(app.id);
+      if (
+        requireTests &&
+        !window.confirm(
+          "Run all discovered app tests now? Only run trusted tests. They may change connected data. Use a disposable test environment.",
+        )
+      )
+        throw Error("Test run cancelled.");
+      return checkLocalRevision(app.id, requireTests);
     },
   });
   const [databaseVerified, setDatabaseVerified] = useState(false);
@@ -1095,6 +1136,19 @@ function HostedDeploy({
                     first. Running the check does not publish or apply
                     migrations.
                   </p>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={requireTests}
+                      disabled={quality.isPending || preflight.isPending}
+                      onChange={(e) => {
+                        quality.reset();
+                        preflight.reset();
+                        setRequireTests(e.target.checked);
+                      }}
+                    />{" "}
+                    Also require all app tests for this deployment
+                  </label>
                   <Button
                     variant="outline"
                     disabled={quality.isPending || preflight.isPending}
@@ -1109,7 +1163,9 @@ function HostedDeploy({
                   </Button>
                   {quality.isSuccess && (
                     <p role="status">
-                      TypeScript passed · {quality.data.slice(0, 10)}
+                      TypeScript passed{" "}
+                      {requireTests && "and application tests passed"} ·{" "}
+                      {quality.data.slice(0, 10)}
                     </p>
                   )}
                   {quality.isError && <ErrorNotice error={quality.error} />}

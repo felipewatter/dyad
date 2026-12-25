@@ -36,6 +36,8 @@ const h = vi.hoisted(() => ({
   verify: vi.fn(),
   revision: vi.fn(),
   problems: vi.fn(),
+  specs: vi.fn(),
+  runTests: vi.fn(),
   dispatch: vi.fn(),
   sync: vi.fn(),
   deployments: vi.fn(),
@@ -59,6 +61,7 @@ vi.mock("@/ipc/types", () => ({
   ipc: {
     app: { getApp: vi.fn(async () => h.app), getCurrentCommitHash: h.revision },
     misc: { checkProblems: h.problems },
+    tests: { listAppTests: h.specs, runAppTests: h.runTests },
     system: { openExternalUrl: h.openExternalUrl },
     neon: {
       fakeConnect: h.fakeConnect,
@@ -2080,6 +2083,51 @@ describe("saved hosted check preference", () => {
     const box = await screen.findByLabelText(/Require a local TypeScript/);
     expect((box as HTMLInputElement).checked).toBe(false);
   });
+  it.each(["missing", "failed", "partial", "passed", "cancel"])(
+    "requires complete test evidence when enabled (%s)",
+    async (mode) => {
+      const confirm = vi
+        .spyOn(window, "confirm")
+        .mockReturnValue(mode !== "cancel");
+      try {
+        const file = "e2e-tests/check.spec.ts";
+        h.specs.mockResolvedValue({
+          specs: mode === "missing" ? [] : [{ file }],
+        });
+        h.runTests.mockResolvedValue({
+          appId: 1,
+          results: [
+            {
+              file,
+              status: mode === "failed" ? "failed" : "passed",
+              incomplete: mode === "partial",
+              tests: [{ status: "passed" }],
+            },
+          ],
+        });
+        mount();
+        fireEvent.click(
+          await screen.findByLabelText(/Require a local TypeScript/),
+        );
+        fireEvent.click(screen.getByLabelText(/Also require all app tests/));
+        fireEvent.click(button("Run local check"));
+        await screen.findByText(
+          mode === "passed"
+            ? /application tests passed/
+            : mode === "cancel"
+              ? /Test run cancelled/
+              : mode === "missing"
+                ? /No unambiguous test/
+                : /Application tests failed/,
+        );
+        expect(button("Review and deploy").disabled).toBe(mode !== "passed");
+        expect(h.verify).not.toHaveBeenCalled();
+        expect(h.dispatch).not.toHaveBeenCalled();
+      } finally {
+        confirm.mockRestore();
+      }
+    },
+  );
   it("honors a requirement enabled in another window before review", async () => {
     mount();
     await screen.findByLabelText(/Require a fresh check/);
