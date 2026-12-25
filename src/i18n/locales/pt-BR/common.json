@@ -1,5 +1,7 @@
 {
   "portfolio": {
+    "checkVisible": "Verificar projetos visíveis",
+    "stopBatch": "Parar após a verificação atual",
     "history": "Consultas recentes neste dispositivo",
     "clear": "Limpar histórico",
     "stale": "Há mais de 24 horas",

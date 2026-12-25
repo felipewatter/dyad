@@ -1,5 +1,7 @@
 {
   "portfolio": {
+    "checkVisible": "Görünen projeleri denetle",
+    "stopBatch": "Geçerli denetimden sonra dur",
     "history": "Bu cihazdaki son kontroller",
     "clear": "Geçmişi temizle",
     "stale": "24 saatten eski",

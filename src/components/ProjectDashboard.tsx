@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { LayoutDashboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLoadApps } from "@/hooks/useLoadApps";
@@ -37,6 +37,7 @@ export function ProjectDashboard() {
   );
 }
 
+type Jobs = Map<string, () => Promise<void>>;
 export function Portfolio({ close }: { close: () => void }) {
   const { t } = useTranslation("common", { keyPrefix: "portfolio" });
   const { apps, loading, error, refreshApps } = useLoadApps();
@@ -46,6 +47,37 @@ export function Portfolio({ close }: { close: () => void }) {
   const [collection, setCollection] = useState("");
   const [provider, setProvider] = useState("");
   const [favorites, setFavorites] = useState(false);
+  const jobs = useRef<Jobs>(new Map());
+  const batch = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState("");
+  useEffect(
+    () => () => {
+      batch.current?.abort();
+      batch.current = null;
+    },
+    [],
+  );
+  async function runBatch() {
+    if (batch.current) {
+      batch.current.abort();
+      return;
+    }
+    const tasks = [...jobs.current.keys()];
+    const controller = new AbortController();
+    batch.current = controller;
+    try {
+      for (const [index, id] of tasks.entries()) {
+        if (controller.signal.aborted) break;
+        setProgress(index + 1 + "/" + tasks.length);
+        await jobs.current.get(id)?.();
+      }
+    } finally {
+      if (batch.current === controller) {
+        batch.current = null;
+        setProgress("");
+      }
+    }
+  }
   const visible = apps.filter(
     (a) =>
       (!favorites || a.isFavorite) &&
@@ -105,6 +137,19 @@ export function Portfolio({ close }: { close: () => void }) {
           />{" "}
           {t("favorites")}
         </label>
+        <Button
+          size="sm"
+          disabled={
+            !progress &&
+            !visible.some(
+              (a) => (a.githubRepo && a.githubOrg) || a.vercelProjectId,
+            )
+          }
+          variant="outline"
+          onClick={() => void runBatch()}
+        >
+          {progress ? t("stopBatch") + " " + progress : t("checkVisible")}
+        </Button>
         <Button size="sm" variant="outline" onClick={() => void refreshApps()}>
           {t("refresh")}
         </Button>
@@ -138,14 +183,28 @@ export function Portfolio({ close }: { close: () => void }) {
             >
               {a.name}
             </button>
-            {a.githubRepo && a.githubOrg && <Provider app={a} type="GitHub" />}
+            {a.githubRepo && a.githubOrg && (
+              <Provider
+                jobs={jobs.current}
+                batchActive={!!progress}
+                app={a}
+                type="GitHub"
+              />
+            )}
             {a.gitlabProjectPath && (
               <p>
                 GitLab · {a.gitlabProjectPath} ·{" "}
                 {a.gitlabBranch ?? t("unknown")}
               </p>
             )}
-            {a.vercelProjectId && <Provider app={a} type="Vercel" />}
+            {a.vercelProjectId && (
+              <Provider
+                jobs={jobs.current}
+                batchActive={!!progress}
+                app={a}
+                type="Vercel"
+              />
+            )}
             {!a.githubRepo && !a.gitlabProjectPath && !a.vercelProjectId && (
               <p>{t("local")}</p>
             )}
@@ -185,9 +244,13 @@ function historyFor(key: string, identity: string): Entry[] {
 }
 
 function Provider({
+  jobs,
+  batchActive,
   app,
   type,
 }: {
+  jobs: Jobs;
+  batchActive: boolean;
   app: ListedApp;
   type: "GitHub" | "Vercel";
 }) {
@@ -250,7 +313,17 @@ function Provider({
       (now - v.at >= 86400000 ? " · " + t("stale") : "")
     );
   }
+  const busy = useRef(false);
+  useLayoutEffect(() => {
+    const id = key + target;
+    jobs.set(id, check);
+    return () => {
+      jobs.delete(id);
+    };
+  });
   async function check() {
+    if (busy.current) return;
+    busy.current = true;
     setPending(true);
     let resultEntry: Entry = { at: Date.now(), status: "unknown" };
     try {
@@ -285,6 +358,7 @@ function Provider({
       // a different commit. Never infer a clean or deployed branch from it.
     } finally {
       save([{ ...resultEntry, at: Date.now() }, ...history].slice(0, 5));
+      busy.current = false;
       setPending(false);
     }
   }
@@ -309,7 +383,7 @@ function Provider({
             </ul>
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || batchActive}
               className="underline"
               onClick={() => save([])}
             >
@@ -323,7 +397,7 @@ function Provider({
         size="sm"
         variant="outline"
         aria-label={[t("check"), type, app.name].join(" ")}
-        disabled={pending}
+        disabled={pending || batchActive}
         onClick={() => void check()}
       >
         {t("check")}

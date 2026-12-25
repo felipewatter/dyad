@@ -1,5 +1,7 @@
 {
   "portfolio": {
+    "checkVisible": "Check visible projects",
+    "stopBatch": "Stop after current check",
     "history": "Recent checks on this device",
     "clear": "Clear history",
     "stale": "Over 24 hours old",

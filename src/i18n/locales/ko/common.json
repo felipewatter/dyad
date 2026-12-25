@@ -1,5 +1,7 @@
 {
   "portfolio": {
+    "checkVisible": "표시된 프로젝트 확인",
+    "stopBatch": "현재 확인 후 중지",
     "history": "이 기기의 최근 확인 기록",
     "clear": "기록 지우기",
     "stale": "24시간 경과",

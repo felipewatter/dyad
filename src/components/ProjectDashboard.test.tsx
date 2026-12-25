@@ -132,3 +132,30 @@ it("ignores mismatched identities and malformed records", () => {
   expect(screen.queryByText(/matched/)).toBeNull();
   expect(verify).not.toHaveBeenCalled();
 });
+it("queues only visible providers and continues after a failed read", async () => {
+  render(<Portfolio close={vi.fn()} />);
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "Alpha" },
+  });
+  verify.mockRejectedValueOnce(Error());
+  production.mockResolvedValueOnce(null);
+  fireEvent.click(screen.getByText("checkVisible"));
+  await screen.findByText("checkVisible");
+  expect(verify).toHaveBeenCalledTimes(1);
+  expect(production).toHaveBeenCalledExactlyOnceWith({ appId: 1 });
+});
+it("stops the queue after the in-flight check", async () => {
+  let finish!: () => void;
+  verify.mockImplementationOnce(
+    () =>
+      new Promise<void>((r) => {
+        finish = r;
+      }),
+  );
+  render(<Portfolio close={vi.fn()} />);
+  fireEvent.click(screen.getByText("checkVisible"));
+  fireEvent.click(await screen.findByText(/stopBatch/));
+  finish();
+  await screen.findByText("checkVisible");
+  expect(production).not.toHaveBeenCalled();
+});
