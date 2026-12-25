@@ -1,3 +1,4 @@
+import { ScreenshotReview } from "./ScreenshotReview";
 import { useAtomValue } from "jotai";
 import { selectedAppIdAtom } from "@/atoms/appAtoms";
 import { useVersions } from "@/hooks/useVersions";
@@ -790,6 +791,7 @@ export function VersionPane() {
       <div className="p-2 border-b border-border flex items-center justify-between">
         <h2 className="text-base font-medium pl-2">Version History</h2>
         <div className="flex items-center gap-2">
+          <ScreenshotReview key={appId} shots={screenshotByHash} />
           <button
             onClick={() => send({ type: "CLOSE" })}
             className="p-1 hover:bg-(--background-lightest) rounded-md  "
