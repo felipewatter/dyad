@@ -1,0 +1,120 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { checkBranch, ProjectChecks } from "./github_project_checks";
+
+const app = {
+  appId: 1,
+  name: "First",
+  owner: "test",
+  repo: "app",
+  branch: "topic/ui",
+};
+const list = () => [app, { ...app, appId: 2, name: "Second" }];
+it("shares a single queue, isolates errors and retries just the failures", async () => {
+  const calls: number[] = [];
+  const checks = new ProjectChecks(list, async (p) => {
+    calls.push(p.appId);
+    if (calls.length === 1) throw Error("offline");
+    return "current";
+  });
+  const first = checks.request("startup");
+  expect(checks.request("startup").rows.map((r) => r.state)).toEqual([
+    "checking",
+    "waiting",
+  ]);
+  expect(calls).toEqual([1]);
+  await vi.waitFor(() => expect(checks.request("status").running).toBe(false));
+  expect(checks.request("startup").rows.map((r) => r.state)).toEqual([
+    "unavailable",
+    "current",
+  ]);
+  checks.request("retry");
+  await vi.waitFor(() => expect(checks.request("status").canRetry).toBe(false));
+  expect(calls).toEqual([1, 2, 1]);
+  expect(first.rows[0].state).toBe("checking");
+});
+it("aborts the current request and skips queued work", async () => {
+  const check = vi.fn(
+    (_app: typeof app, signal: AbortSignal) =>
+      new Promise<never>((_, reject) =>
+        signal.addEventListener("abort", () => reject(Error("cancel"))),
+      ),
+  );
+  const queue = new ProjectChecks(list, check);
+  queue.request("start");
+  queue.request("cancel");
+  await vi.waitFor(() =>
+    expect(queue.request("status").rows.map((r) => r.state)).toEqual([
+      "cancelled",
+      "cancelled",
+    ]),
+  );
+  expect(check).toHaveBeenCalledTimes(1);
+});
+it("compares real histories without moving HEAD or touching untracked files", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dyad-queue-"));
+  const run = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const read = async (args: string[]) => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+    return { exitCode: r.status ?? 1, stdout: r.stdout };
+  };
+  const commit = (name: string) =>
+    run(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.org",
+      "commit",
+      "--allow-empty",
+      "-m",
+      name,
+    );
+  try {
+    run("init", "-b", app.branch);
+    run("remote", "add", "origin", "https://github.com/test/app.git");
+    commit("base");
+    const base = run("rev-parse", "HEAD");
+    commit("next");
+    const next = run("rev-parse", "HEAD");
+    let tip = base;
+    const get = vi.fn(async (path: string) =>
+      path.startsWith("compare/")
+        ? { status: "ahead" }
+        : { commit: { sha: tip } },
+    );
+    const check = () =>
+      checkBranch(
+        app,
+        read,
+        (url) => url === "https://github.com/test/app.git",
+        get,
+      );
+    expect(await check()).toBe("ahead");
+    expect(get).toHaveBeenCalledWith("branches/topic%2Fui");
+    tip = next;
+    expect(await check()).toBe("current");
+    run("checkout", "-q", "--detach", base);
+    expect(await check()).toBe("mismatch");
+    run("checkout", "-q", "-B", app.branch);
+    expect(await check()).toBe("behind");
+    commit("other");
+    expect(await check()).toBe("diverged");
+    tip = "a".repeat(40);
+    expect(await check()).toBe("behind");
+    const head = run("rev-parse", "HEAD");
+    get.mockClear();
+    writeFileSync(join(cwd, "note"), "local");
+    expect(await check()).toBe("dirty");
+    expect(run("status", "--porcelain")).toBe("?? note");
+    expect(run("rev-parse", "HEAD")).toBe(head);
+    run("remote", "set-url", "origin", "https://github.com/test/other.git");
+    expect(await check()).toBe("mismatch");
+    expect(get).not.toHaveBeenCalled();
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

@@ -144,7 +144,41 @@ export const CloneRepoResultSchema = z.union([
 // Note: the GitHub device flow (start/cancel + state updates) goes through
 // the connection-flow contracts (`connection_flow.ts`) — it is driven by the
 // flowId-correlated state machine shared with Supabase/Neon.
+const CheckAction = z.enum(["startup", "start", "status", "cancel", "retry"]);
+const CheckRow = z.object({
+  appId: z.number(),
+  name: z.string(),
+  owner: z.string(),
+  repo: z.string(),
+  branch: z.string(),
+  state: z.enum([
+    "waiting",
+    "checking",
+    "current",
+    "behind",
+    "ahead",
+    "diverged",
+    "dirty",
+    "busy",
+    "mismatch",
+    "unavailable",
+    "cancelled",
+  ]),
+  checkedAt: z.number().optional(),
+});
+export type ProjectCheck = z.infer<typeof CheckRow>;
+export type ProjectCheckAction = z.infer<typeof CheckAction>;
+
 export const githubContracts = {
+  projectChecks: defineContract({
+    channel: "github:project-checks",
+    input: z.object({ action: CheckAction }),
+    output: z.object({
+      running: z.boolean(),
+      canRetry: z.boolean(),
+      rows: z.array(CheckRow),
+    }),
+  }),
   verifyConnection: defineContract({
     channel: "github:verify-connection",
     input: z.object({

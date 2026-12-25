@@ -1,3 +1,4 @@
+import { ProjectChecks, checkBranch } from "../services/github_project_checks";
 import { IpcMainInvokeEvent } from "electron";
 import fetch from "../utils/github_fetch";
 import { writeSettings, readSettings } from "../../main/settings";
@@ -1513,8 +1514,113 @@ async function handleCloneRepoFromUrl(
   }
 }
 
+let nextCheckAt = 0;
+const projectChecks = new ProjectChecks(
+  () =>
+    db
+      .select({
+        appId: apps.id,
+        name: apps.name,
+        owner: apps.githubOrg,
+        repo: apps.githubRepo,
+        branch: apps.githubBranch,
+      })
+      .from(apps)
+      .orderBy(apps.id)
+      .all()
+      .flatMap(({ appId, name, owner, repo, branch }) =>
+        owner && repo
+          ? [{ appId, name, owner, repo, branch: branch || "main" }]
+          : [],
+      ),
+  async (project, signal) => {
+    const { appId, owner, repo, branch } = project;
+    const resources = [
+      readAppResource("app-path"),
+      readAppResource("metadata"),
+      readAppResource("repository"),
+    ];
+    if (appOperationCoordinator.isBusy(appId, resources)) return "busy";
+    if (Date.now() < nextCheckAt) return "unavailable";
+    return appOperationCoordinator.run(
+      {
+        appId,
+        resources,
+        operation: "github:project-checks",
+        refuseWhenRecording: "check for incoming changes",
+      },
+      async () => {
+        const token = readSettings().githubAccessToken?.value;
+        if (!token) return "unavailable" as const;
+        const app = await db.query.apps.findFirst({
+          where: eq(apps.id, appId),
+        });
+        if (
+          !app ||
+          app.githubOrg !== owner ||
+          app.githubRepo !== repo ||
+          (app.githubBranch || "main") !== branch
+        )
+          return "mismatch" as const;
+        const path = getDyadAppPath(app.path);
+        if (isGitMergeInProgress({ path }) || isGitRebaseInProgress({ path }))
+          return "busy" as const;
+        const expected = normalizeGitRemote(
+          githubRemote({ owner, repo }).httpsUrl,
+        );
+        return checkBranch(
+          project,
+          (args) =>
+            execGit(args, path, { signal, env: { GIT_NO_LAZY_FETCH: "1" } }),
+          (url) => !!expected && normalizeGitRemote(url) === expected,
+          async (suffix) => {
+            const response = await fetch(
+              getGitHubApiBase() +
+                "/repos/" +
+                encodeURIComponent(owner) +
+                "/" +
+                encodeURIComponent(repo) +
+                "/" +
+                suffix,
+              {
+                headers: { Authorization: "Bearer " + token },
+                signal,
+                redirect: "error",
+              },
+            );
+            if (!response.ok) {
+              if (
+                response.status === 429 ||
+                (response.status === 403 &&
+                  (response.headers.has("retry-after") ||
+                    response.headers.get("x-ratelimit-remaining") === "0")) ||
+                response.status === 401
+              ) {
+                const seconds = Number(response.headers.get("retry-after"));
+                nextCheckAt =
+                  Date.now() +
+                  1000 * Math.max(60, Number.isFinite(seconds) ? seconds : 60);
+              }
+              await response.body?.cancel();
+              return null;
+            }
+            return response.json();
+          },
+        );
+      },
+    );
+  },
+);
+
 // --- Registration ---
 export function registerGithubHandlers() {
+  createTypedHandler(githubContracts.projectChecks, async (_, { action }) =>
+    projectChecks.request(
+      action === "startup" && !readSettings().checkGithubUpdatesOnStartup
+        ? "status"
+        : action,
+    ),
+  );
   createTypedHandler(githubContracts.verifyConnection, (_, params) =>
     verifyGithubConnection(params),
   );

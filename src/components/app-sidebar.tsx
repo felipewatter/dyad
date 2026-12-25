@@ -1,3 +1,4 @@
+import { ProjectChecksPanel } from "./ProjectChecksPanel";
 import {
   type LucideIcon,
   Home,
@@ -319,6 +320,7 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="px-1 items-start">
+        <ProjectChecksPanel />
         <SidebarMenu>
           <SidebarMenuItem>
             <AppSidebarRailButton
