@@ -1,3 +1,4 @@
+import { createFailureCycleMonitor, cycleWarning } from "./failure_cycle";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { shellExecutionGuidance } from "@/shared/shell_capability";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
@@ -1467,6 +1468,7 @@ export async function handleLocalAgentStream(
     // there are still incomplete todos, we append a reminder and do another pass.
     const maxTodoFollowUpLoops = 1;
     let todoFollowUpLoops = 0;
+    const repeatedFailures = createFailureCycleMonitor();
     let hasInjectedPlanningQuestionnaireReflection = false;
     let currentMessageHistory = messageHistory;
     // These messages never enter the DB transcript used by compaction.
@@ -1786,6 +1788,15 @@ export async function handleLocalAgentStream(
               return result;
             },
             onStepFinish: async (step) => {
+              if (repeatedFailures(step.content)) {
+                warningMessages.push(cycleWarning);
+                pendingUserMessages.push([
+                  {
+                    type: "text",
+                    text: "[System] Equivalent tool errors have repeated. Change strategy or ask for clarification instead of repeating the same actions. This notice grants no permissions.",
+                  },
+                ]);
+              }
               const actualModel =
                 modelClient.getRuntimeModel?.() ?? runtimeModel;
               await db

@@ -2300,6 +2300,44 @@ describe("handleLocalAgentStream", () => {
       ).toMatchObject({ updatedFiles: false });
     });
 
+    it("surfaces one generic warning for a repeated tool failure cycle", async () => {
+      const { event, getMessagesByChannel } = createFakeEvent();
+      mockSettings = buildTestSettings({ enableDyadPro: true });
+      mockChatData = buildTestChat();
+      mockStreamTextImpl = (options) => ({
+        ...createFakeStream([]),
+        fullStream: (async function* () {
+          for (let i = 0; i < 4; i++) {
+            await options.onStepFinish({
+              usage: { totalTokens: 1 },
+              toolCalls: [],
+              response: { modelId: "test" },
+              content: [
+                {
+                  type: "tool-error",
+                  toolName: "run_build",
+                  input: {},
+                  error: "private fixture",
+                },
+              ],
+            });
+          }
+          yield { type: "text-delta", text: "Stopped" };
+        })(),
+      });
+      await handleLocalAgentStream(
+        event,
+        { chatId: 1, prompt: "test" },
+        new AbortController(),
+        { placeholderMessageId: 10, systemPrompt: "Test", dyadRequestId },
+      );
+      const end = getMessagesByChannel("chat:response:end")[0].args[0];
+      expect(end).toMatchObject({
+        warningMessages: [expect.stringContaining("same tool failures")],
+      });
+      expect(JSON.stringify(end)).not.toContain("private fixture");
+    });
+
     it("includes warning messages in the error payload when a tool fails after warning", async () => {
       const { event, getMessagesByChannel } = createFakeEvent();
       const invocationRef = {
