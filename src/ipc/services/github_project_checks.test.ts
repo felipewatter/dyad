@@ -118,3 +118,31 @@ it("compares real histories without moving HEAD or touching untracked files", as
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+it.each(["dirty", "mismatch", "busy"])(
+  "discards a clean comparison after a concurrent %s change",
+  async (expected) => {
+    let pending = false;
+    const sha = "a".repeat(40);
+    const run = async (args: string[]) => {
+      let stdout = "";
+      if (args.includes("HEAD"))
+        stdout = pending && expected === "busy" ? "b".repeat(40) : sha;
+      if (args.includes("branch"))
+        stdout = pending && expected === "mismatch" ? "other" : app.branch;
+      if (args.includes("status") && pending && expected === "dirty")
+        stdout = "?? new";
+      return { stdout, exitCode: 0 };
+    };
+    expect(
+      await checkBranch(
+        app,
+        run,
+        () => true,
+        async () => {
+          pending = true;
+          return { commit: { sha } };
+        },
+      ),
+    ).toBe(expected);
+  },
+);

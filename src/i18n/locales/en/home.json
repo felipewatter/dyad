@@ -1,5 +1,7 @@
 {
   "projectChecks": {
+    "open": "Open project",
+    "incoming": "Show only projects behind",
     "title": "GitHub updates",
     "startup": "Check on startup",
     "scope": "Checks only. No changes are applied.",

@@ -1,3 +1,4 @@
+import { useOpenApp } from "@/hooks/useOpenApp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ListChecks } from "lucide-react";
@@ -8,6 +9,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Button } from "./ui/button";
 
 export function ProjectChecksPanel() {
+  const openApp = useOpenApp();
+  const [incoming, setIncoming] = useState(false);
   const { t } = useTranslation("home", { keyPrefix: "projectChecks" });
   const { settings, updateSettings } = useSettings();
   const [data, setData] =
@@ -42,6 +45,8 @@ export function ProjectChecksPanel() {
   const done = rows.filter(
     (r) => r.state !== "waiting" && r.state !== "checking",
   ).length;
+  const active = rows.find((row) => row.state === "checking");
+  const behind = rows.filter((row) => row.state === "behind");
   const label =
     t("title") + (rows.length ? " · " + done + "/" + rows.length : "");
   return (
@@ -98,13 +103,38 @@ export function ProjectChecksPanel() {
           )}
         </div>
         {error && <p role="alert">{t("unavailable")}</p>}
+        {active && (
+          <p role="status" className="break-words text-sm">
+            {t("checking")} · {active.name}
+          </p>
+        )}
+        {rows.length > 0 && (
+          <button
+            type="button"
+            className="text-xs underline"
+            aria-pressed={incoming}
+            onClick={() => setIncoming((value) => !value)}
+          >
+            {t("incoming")} ({behind.length})
+          </button>
+        )}
         <ol className="max-h-[45vh] overflow-y-auto scrollbar-on-hover divide-y">
-          {rows.map((r) => (
+          {(incoming ? behind : rows).map((r) => (
             <li key={r.appId} className="py-2 break-all">
               <strong>{r.name}</strong> · {t(r.state)}
               <div className="text-xs">
                 {r.owner}/{r.repo} · {r.branch}
               </div>
+              {r.state === "behind" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openApp(r.appId)}
+                >
+                  {t("open")}
+                </Button>
+              )}
               {r.checkedAt && (
                 <div className="text-xs text-muted-foreground">
                   {t("last")} {new Date(r.checkedAt).toLocaleString()}

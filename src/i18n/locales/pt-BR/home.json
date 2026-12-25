@@ -1,5 +1,7 @@
 {
   "projectChecks": {
+    "open": "Abrir projeto",
+    "incoming": "Mostrar apenas projetos atrasados",
     "title": "Atualizações do GitHub",
     "startup": "Verificar ao iniciar",
     "scope": "A verificação não altera seus arquivos.",

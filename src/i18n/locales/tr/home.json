@@ -1,5 +1,7 @@
 {
   "projectChecks": {
+    "open": "Projeyi aç",
+    "incoming": "Yalnızca gerideki projeleri göster",
     "title": "GitHub güncellemeleri",
     "startup": "Başlangıçta denetle",
     "scope": "Yalnızca denetler. Değişiklik uygulanmaz.",

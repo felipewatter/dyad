@@ -108,22 +108,26 @@ export async function checkBranch(
     if (result.exitCode !== 0) throw new Error("Cannot read local repository");
     return result.stdout.trim();
   };
-  if (await read(["rev-parse", "--show-prefix"])) return "mismatch";
-  if (
-    !matches(await read(["remote", "get-url", "origin"])) ||
-    (await read(["branch", "--show-current"])) !== project.branch
-  )
-    return "mismatch";
-  if (
-    await read([
-      "--no-optional-locks",
-      "status",
-      "--porcelain",
-      "--ignore-submodules=none",
-      "--untracked-files=normal",
-    ])
-  )
-    return "dirty";
+  async function guard(): Promise<"dirty" | "mismatch" | undefined> {
+    if (await read(["rev-parse", "--show-prefix"])) return "mismatch";
+    if (
+      !matches(await read(["remote", "get-url", "origin"])) ||
+      (await read(["branch", "--show-current"])) !== project.branch
+    )
+      return "mismatch";
+    if (
+      await read([
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--ignore-submodules=none",
+        "--untracked-files=normal",
+      ])
+    )
+      return "dirty";
+  }
+  const initial = await guard();
+  if (initial) return initial;
   const local = await read(["rev-parse", "HEAD"]);
   if (!sha.test(local)) return "unavailable";
   const data = (await get(
@@ -131,25 +135,33 @@ export async function checkBranch(
   )) as { commit?: { sha?: string } };
   const tip = data?.commit?.sha;
   if (!tip || !sha.test(tip)) return "unavailable";
-  if (tip === local) return "current";
-  // GitHub will not know an unpushed local commit. Prefer local ancestry
-  // when available. Never fetch objects or update tracking refs here.
-  if ((await git(["merge-base", "--is-ancestor", tip, local])).exitCode === 0)
-    return "ahead";
-  if ((await git(["merge-base", "--is-ancestor", local, tip])).exitCode === 0)
-    return "behind";
-  if ((await git(["merge-base", local, tip])).exitCode === 0) return "diverged";
-  const compare = (await get(
-    "compare/" + local + "..." + tip + "?per_page=1",
-  )) as { status?: string };
-  switch (compare?.status) {
-    case "ahead":
-      return "behind";
-    case "behind":
+  async function compare(tip: string): Promise<Outcome> {
+    if (tip === local) return "current";
+    // GitHub will not know an unpushed local commit. Prefer local ancestry
+    // when available. Never fetch objects or update tracking refs here.
+    if ((await git(["merge-base", "--is-ancestor", tip, local])).exitCode === 0)
       return "ahead";
-    case "diverged":
+    if ((await git(["merge-base", "--is-ancestor", local, tip])).exitCode === 0)
+      return "behind";
+    if ((await git(["merge-base", local, tip])).exitCode === 0)
       return "diverged";
-    default:
-      return "unavailable";
+    const compare = (await get(
+      "compare/" + local + "..." + tip + "?per_page=1",
+    )) as { status?: string };
+    switch (compare?.status) {
+      case "ahead":
+        return "behind";
+      case "behind":
+        return "ahead";
+      case "diverged":
+        return "diverged";
+      default:
+        return "unavailable";
+    }
   }
+  const outcome = await compare(tip);
+  // The user can edit or switch the app while the provider responds.
+  const changed = await guard();
+  if (changed) return changed;
+  return (await read(["rev-parse", "HEAD"])) === local ? outcome : "busy";
 }

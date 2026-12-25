@@ -1,5 +1,7 @@
 {
   "projectChecks": {
+    "open": "打开项目",
+    "incoming": "仅显示落后的项目",
     "title": "GitHub 更新",
     "startup": "启动时检查",
     "scope": "仅检查，不应用更改。",
