@@ -576,6 +576,54 @@ describe("app naming handlers", () => {
       return sourcePath;
     }
 
+    it("rejects an in-place alias of an already registered relative path", async () => {
+      const source = makeSourceDir();
+      seedApp("Original", "outside-source");
+      const alias = path.join(TEMP_BASE, "alias");
+      fs.symlinkSync(
+        source,
+        alias,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      await expect(
+        invokeImportHandler("import-app", {
+          appName: "New name",
+          path: alias,
+          skipCopy: true,
+        }),
+      ).rejects.toMatchObject({ kind: DyadErrorKind.Conflict });
+      expect(harness.db.select().from(apps).all()).toHaveLength(1);
+    });
+
+    it("admits only one simultaneous in-place import of the same physical folder", async () => {
+      const source = makeSourceDir();
+      const results = await Promise.allSettled(
+        ["First", "Second"].map((appName) =>
+          invokeImportHandler("import-app", {
+            appName,
+            path: source,
+            skipCopy: true,
+          }),
+        ),
+      );
+      expect(
+        results.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(harness.db.select().from(apps).all()).toHaveLength(1);
+    });
+
+    it("keeps the files of an older shared registration when one entry is deleted", async () => {
+      const source = makeSourceDir();
+      const first = seedApp("First", source);
+      const second = seedApp("Second", "outside-source");
+      await harness.invokeHandler("delete-app", { appId: first });
+      expect(getAppRow(first)).toBeUndefined();
+      expect(getAppRow(second)).toBeDefined();
+      expect(fs.readFileSync(path.join(source, "index.ts"), "utf8")).toBe(
+        "// app",
+      );
+    });
+
     it("copies into a slug folder derived from the display name", async () => {
       const sourcePath = makeSourceDir();
 

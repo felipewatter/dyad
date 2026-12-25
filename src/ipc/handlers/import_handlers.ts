@@ -1,5 +1,7 @@
 import { initialChatExecution } from "@/ipc/utils/chat_execution_selection";
-import { dialog } from "electron";
+import { withLock } from "../utils/lock_utils";
+import { withUnregisteredDirectory } from "../utils/app_directory_ownership";
+import { dialog, type IpcMainInvokeEvent } from "electron";
 import fs from "fs/promises";
 import path from "path";
 import { createLoggedHandler } from "./safe_handle";
@@ -65,103 +67,110 @@ export function registerImportHandlers() {
   });
 
   // Handler for importing an app
-  handle(
-    "import-app",
-    async (
-      event,
-      {
-        path: sourcePath,
-        installCommand,
-        startCommand,
-        skipCopy,
-        ...params
-      }: ImportAppParams,
-    ): Promise<ImportAppResult> => {
-      const appName = sanitizeAppDisplayName(params.appName);
-      // Validate the source path exists
-      try {
-        await fs.access(sourcePath);
-      } catch {
-        throw new DyadError(
-          "Source folder does not exist",
-          DyadErrorKind.NotFound,
-        );
-      }
-
-      // The display name conflicting is a hard error (the import dialog
-      // pre-checks it); folder collisions auto-resolve with a suffix.
-      const existingApp = await db.query.apps.findFirst({
-        where: eq(apps.name, appName),
-      });
-      if (existingApp) {
-        throw new DyadError(
-          "An app with this name already exists",
-          DyadErrorKind.Conflict,
-        );
-      }
-
-      // Determine the app path based on skipCopy
-      let folderName: string | null = null;
-      if (!skipCopy) {
-        folderName = await resolveUniqueFolderName(
-          slugifyAppFolderName(appName),
-        );
-      }
-      const appPath = skipCopy ? sourcePath : getDyadAppPath(folderName!);
-
-      if (!skipCopy) {
-        if (!isAppLocationAccessible(appPath)) {
-          throw new Error(
-            `The path ${appPath} is inaccessible. Please check your custom apps folder setting.`,
-          );
-        }
-
-        // Copy the app folder to the Dyad apps directory.
-        // Why not use fs.cp? Because we want stable ordering for
-        // tests.
-        await copyDirectoryRecursive(sourcePath, appPath);
-      }
-
-      const isGitRepo = await fs
-        .access(path.join(appPath, ".git"))
-        .then(() => true)
-        .catch(() => false);
-      if (!isGitRepo) {
-        // Initialize git repo and create first commit
-        await gitService.initRepoWithInitialCommit({ path: appPath });
-      }
-
-      // Create a new app
-      // Store the full absolute path when skipCopy is true, otherwise store
-      // the derived folder name.
-      // Imported apps don't need an app blueprint — the schema default (false) is correct.
-      const [app] = await db
-        .insert(apps)
-        .values({
-          name: appName,
-          path: skipCopy ? sourcePath : folderName!,
-          installCommand: installCommand ?? null,
-          startCommand: startCommand ?? null,
-        })
-        .returning();
-
-      const initialChatMode = await getInitialChatModeForNewChat();
-
-      // Create an initial chat for this app
-      const [chat] = await db
-        .insert(chats)
-        .values({
-          appId: app.id,
-          chatMode: initialChatMode,
-          ...(await initialChatExecution()),
-        })
-        .returning();
-      queryInvalidationBus.publish([{ family: "apps" }, { family: "chats" }], {
-        originEndpoint: event.sender,
-      });
-      return { appId: app.id, chatId: chat.id };
-    },
+  handle("import-app", async (event, params: ImportAppParams) =>
+    withLock(
+      "import-name:" + sanitizeAppDisplayName(params.appName),
+      async () => {
+        const run = () => importApp(event, params);
+        return params.skipCopy
+          ? withUnregisteredDirectory(params.path, run)
+          : run();
+      },
+    ),
   );
+
+  async function importApp(
+    event: IpcMainInvokeEvent,
+    {
+      path: sourcePath,
+      installCommand,
+      startCommand,
+      skipCopy,
+      ...params
+    }: ImportAppParams,
+  ): Promise<ImportAppResult> {
+    const appName = sanitizeAppDisplayName(params.appName);
+    // Validate the source path exists
+    try {
+      await fs.access(sourcePath);
+    } catch {
+      throw new DyadError(
+        "Source folder does not exist",
+        DyadErrorKind.NotFound,
+      );
+    }
+
+    // The display name conflicting is a hard error (the import dialog
+    // pre-checks it); folder collisions auto-resolve with a suffix.
+    const existingApp = await db.query.apps.findFirst({
+      where: eq(apps.name, appName),
+    });
+    if (existingApp) {
+      throw new DyadError(
+        "An app with this name already exists",
+        DyadErrorKind.Conflict,
+      );
+    }
+
+    // Determine the app path based on skipCopy
+    let folderName: string | null = null;
+    if (!skipCopy) {
+      folderName = await resolveUniqueFolderName(slugifyAppFolderName(appName));
+    }
+    const appPath = skipCopy ? sourcePath : getDyadAppPath(folderName!);
+
+    if (!skipCopy) {
+      if (!isAppLocationAccessible(appPath)) {
+        throw new Error(
+          `The path ${appPath} is inaccessible. Please check your custom apps folder setting.`,
+        );
+      }
+
+      // Copy the app folder to the Dyad apps directory.
+      // Why not use fs.cp? Because we want stable ordering for
+      // tests.
+      await copyDirectoryRecursive(sourcePath, appPath);
+    }
+
+    const isGitRepo = await fs
+      .access(path.join(appPath, ".git"))
+      .then(() => true)
+      .catch(() => false);
+    if (!isGitRepo) {
+      // Initialize git repo and create first commit
+      await gitService.initRepoWithInitialCommit({ path: appPath });
+    }
+
+    // Create a new app
+    // Store the full absolute path when skipCopy is true, otherwise store
+    // the derived folder name.
+    // Imported apps don't need an app blueprint — the schema default (false) is correct.
+    const [app] = await db
+      .insert(apps)
+      .values({
+        name: appName,
+        path: skipCopy ? sourcePath : folderName!,
+        installCommand: installCommand ?? null,
+        startCommand: startCommand ?? null,
+      })
+      .returning();
+
+    const initialChatMode = await getInitialChatModeForNewChat();
+
+    // Create an initial chat for this app
+    const [chat] = await db
+      .insert(chats)
+      .values({
+        appId: app.id,
+        chatMode: initialChatMode,
+        ...(await initialChatExecution()),
+      })
+      .returning();
+    queryInvalidationBus.publish([{ family: "apps" }, { family: "chats" }], {
+      originEndpoint: event.sender,
+    });
+    return { appId: app.id, chatId: chat.id };
+  }
 
   logger.debug("Registered import IPC handlers");
 }

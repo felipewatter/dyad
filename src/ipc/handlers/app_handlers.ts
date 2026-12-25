@@ -142,6 +142,7 @@ import {
   gitRenameBranch,
   getCurrentCommitHash,
 } from "../utils/git_utils";
+import { withUnregisteredDirectory } from "../utils/app_directory_ownership";
 import { gitService } from "../services/git_service";
 import { normalizePath } from "../../../shared/normalizePath";
 import { safeJoin } from "../utils/path_utils";
@@ -834,7 +835,11 @@ async function deleteAppByIdExclusive(
     getPtySessionManager().killForApp(appId);
     appRuntimeService.cleanup(appId);
     try {
-      await removeAppFiles(appId, appPath);
+      // Legacy in-place imports can share a directory. Only remove files
+      // after the last app registration is gone.
+      await withUnregisteredDirectory(appPath, () =>
+        removeAppFiles(appId, appPath),
+      );
     } catch (error) {
       // Database deletion is the authoritative state transition. A failed
       // best-effort filesystem cleanup must not make renderers treat the
