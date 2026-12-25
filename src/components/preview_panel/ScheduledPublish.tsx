@@ -54,7 +54,14 @@ export function ScheduledPublish({
         await ipc.vercel.scheduledPublish(
           cancel && job
             ? { appId, action: "cancel", id: job.id }
-            : { appId, action: "schedule", due: new Date(time).getTime() },
+            : job?.status === "queued"
+              ? {
+                  appId,
+                  action: "replace",
+                  id: job.id,
+                  due: new Date(time).getTime(),
+                }
+              : { appId, action: "schedule", due: new Date(time).getTime() },
         ),
       );
     } catch {
@@ -88,8 +95,15 @@ export function ScheduledPublish({
           Cancel automatic release
         </Button>
       )}
-      {linked && !active && (
+      {linked && (!active || job?.status === "queued") && (
         <>
+          {job?.status === "queued" && (
+            <p>
+              Review pauses the pending release. If you decline or the check
+              fails, it stays scheduled unless its time passed during review. A
+              missed release is put on hold.
+            </p>
+          )}
           <label className="block text-sm">
             Release within seven days (
             {Intl.DateTimeFormat().resolvedOptions().timeZone}){" "}
@@ -104,7 +118,9 @@ export function ScheduledPublish({
             disabled={!time || busy}
             onClick={() => void change(false)}
           >
-            Verify and review automatic release
+            {job?.status === "queued"
+              ? "Review replacement release"
+              : "Verify and review automatic release"}
           </Button>
         </>
       )}

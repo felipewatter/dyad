@@ -57,3 +57,21 @@ it("exposes uncertain outcomes without automatic resubmission", async () => {
   expect(screen.queryByRole("button")).toBeNull();
   expect(schedule).toHaveBeenCalledTimes(1);
 });
+it("binds replacement review to the displayed release", async () => {
+  schedule.mockResolvedValue(record);
+  render(<ScheduledPublish appId={12} linked />);
+  const button = await screen.findByText("Review replacement release");
+  const value = "2030-04-04T13:10";
+  fireEvent.change(screen.getByLabelText(/Release within/), {
+    target: { value },
+  });
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(schedule).toHaveBeenCalledWith({
+      action: "replace",
+      appId: 12,
+      id: record.id,
+      due: new Date(value).getTime(),
+    }),
+  );
+});

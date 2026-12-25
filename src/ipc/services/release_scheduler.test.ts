@@ -115,3 +115,52 @@ it("isolates a failed check from other projects", async () => {
   expect(await status()).toBe("held");
   expect(deps.send).toHaveBeenCalledTimes(1);
 });
+const replace = (id: string) =>
+  q.handle({ action: "replace", appId: 1, id, due: 2000 });
+it("uses a new approval and sends only the replacement version", async () => {
+  const old = (await arm())!;
+  const next = { ...target, sha: "b".repeat(40) };
+  deps.inspect.mockResolvedValueOnce(next);
+  const updated = await replace(old.id);
+  expect(updated?.id).not.toBe(old.id);
+  expect(deps.approve).toHaveBeenLastCalledWith(next, 2000, old);
+  await expect(replace(old.id)).rejects.toThrow();
+  now = 1000;
+  await q.tick();
+  expect(deps.send).not.toHaveBeenCalled();
+  deps.inspect.mockResolvedValueOnce(next);
+  now = 2000;
+  await q.tick();
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(next);
+});
+it("keeps the previous future approval after rejection or a changed destination", async () => {
+  const old = (await arm())!;
+  deps.inspect.mockResolvedValueOnce({ ...target, project: "other" });
+  await expect(replace(old.id)).rejects.toThrow();
+  deps.approve.mockResolvedValueOnce(false);
+  expect(await replace(old.id)).toEqual(old);
+  now = 1000;
+  await q.tick();
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+});
+it("holds a release that falls due during an abandoned review", async () => {
+  const old = (await arm())!;
+  deps.approve.mockImplementationOnce(async () => {
+    now = 1000;
+    await q.tick();
+    return false;
+  });
+  expect((await replace(old.id))?.status).toBe("held");
+  await q.tick();
+  expect(deps.send).not.toHaveBeenCalled();
+  expect(await status(new ReleaseScheduler(deps))).toBe("held");
+});
+it("never resurrects a cancelled approval", async () => {
+  const old = (await arm())!;
+  deps.approve.mockImplementationOnce(async () => {
+    await q.handle({ action: "cancel", appId: 1, id: old.id });
+    return true;
+  });
+  await expect(replace(old.id)).rejects.toThrow();
+  expect(await status()).toBe("cancelled");
+});

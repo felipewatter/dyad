@@ -30,7 +30,11 @@ export interface Candidate {
 type Job = { record: PublishRecord; target: Candidate };
 interface Dependencies {
   inspect: (appId: number) => Promise<Candidate>;
-  approve: (target: Candidate, due: number) => Promise<boolean>;
+  approve: (
+    target: Candidate,
+    due: number,
+    previous?: Readonly<PublishRecord>,
+  ) => Promise<boolean>;
   send: (target: Candidate) => Promise<void>;
   now: () => number;
   folder: string;
@@ -100,18 +104,65 @@ export class ReleaseScheduler {
     const { due } = request;
     const validTime = () =>
       due > this.deps.now() && due - this.deps.now() <= 7 * 24 * 60 * minute;
-    if (!validTime() || active || this.scheduling.has(appId)) unavailable();
+    if (!validTime() || this.scheduling.has(appId)) unavailable();
+    if (request.action === "replace") {
+      if (
+        !active ||
+        active.record.id !== request.id ||
+        active.record.status !== "queued" ||
+        active.record.due <= this.deps.now()
+      )
+        unavailable();
+    } else if (active) unavailable();
     this.scheduling.add(appId);
+    const holdExpired = () => {
+      if (
+        active &&
+        this.jobs.get(appId) === active &&
+        active.record.due <= this.deps.now()
+      ) {
+        this.jobs.delete(appId);
+        active.record.status = "held";
+        this.save(appId, active.record);
+      }
+    };
     try {
       const target = await this.deps.inspect(appId);
+      // A replacement may move the time or revision, never the destination.
+      if (
+        target.appId !== appId ||
+        (active &&
+          (
+            [
+              "account",
+              "project",
+              "repoId",
+              "owner",
+              "repo",
+              "team",
+              "branch",
+            ] as const
+          ).some((k) => target[k] !== active.target[k]))
+      )
+        unavailable();
       const blocked = () =>
+        this.jobs.get(appId) !== active ||
         !validTime() ||
         existsSync(this.receipt(target)) ||
         [...this.jobs.values()].some(
-          (j) => j.target.project === target.project,
+          (j) => j !== active && j.target.project === target.project,
         );
       if (blocked()) unavailable();
-      if (!(await this.deps.approve(target, due))) return this.status(appId);
+      if (
+        !(await this.deps.approve(
+          target,
+          due,
+          active ? { ...active.record } : undefined,
+        ))
+      ) {
+        holdExpired();
+        return this.status(appId);
+      }
       if (blocked()) unavailable();
       const record: PublishRecord = {
         id: randomUUID(),
@@ -125,6 +176,7 @@ export class ReleaseScheduler {
       return { ...record };
     } finally {
       this.scheduling.delete(appId);
+      holdExpired();
     }
   }
   async tick() {
@@ -138,7 +190,12 @@ export class ReleaseScheduler {
         const { record, target } = job;
         const { appId } = target;
         const current = () => this.jobs.get(appId) === job;
-        if (!current() || record.due > this.deps.now()) continue;
+        if (
+          !current() ||
+          this.scheduling.has(appId) ||
+          record.due > this.deps.now()
+        )
+          continue;
         const timely = () =>
           this.deps.now() >= record.due &&
           this.deps.now() - record.due < 15 * minute;

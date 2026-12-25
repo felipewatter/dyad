@@ -230,11 +230,23 @@ export async function handleScheduledPublish(request: PublishRequest) {
       now: Date.now,
       inspect: inspectCandidate,
       send: sendRelease,
-      approve: async (t, due) => {
+      approve: async (t, due, previous) => {
         const answer = await dialog.showMessageBox({
           type: "warning",
-          message: "Schedule one automatic production deployment?",
+          message: previous
+            ? "Replace the scheduled production release?"
+            : "Schedule one automatic production deployment?",
           detail: [
+            ...(previous
+              ? [
+                  "Currently scheduled: " +
+                    previous.sha +
+                    " at " +
+                    new Date(previous.due).toString(),
+                  "Cancel keeps the old release unless its time passes during review. In that case it is put on hold.",
+                  "Replacement:",
+                ]
+              : []),
             t.owner + "/" + t.repo + " · " + t.branch,
             t.sha,
             "Vercel production · " + t.name + " (" + t.project + ")",

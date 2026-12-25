@@ -165,6 +165,12 @@ export const publishRequest = z.discriminatedUnion("action", [
     appId,
     due: z.number().int().positive(),
   }),
+  z.object({
+    action: z.literal("replace"),
+    appId,
+    id: z.string().uuid(),
+    due: z.number().int().positive(),
+  }),
   z.object({ action: z.literal("status"), appId }),
   z.object({ action: z.literal("cancel"), appId, id: z.string().uuid() }),
 ]);
