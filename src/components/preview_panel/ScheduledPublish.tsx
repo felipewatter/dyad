@@ -7,7 +7,11 @@ const labels = {
   queued: "Approved and scheduled",
   checking: "Rechecking the approved version",
   sending: "Contacting Vercel",
-  submitted: "Submitted. Check Vercel for the build result.",
+  submitted: "Submitted. Waiting for the build result.",
+  building: "Build in progress",
+  ready: "Production build ready",
+  failed: "Build failed. Review Vercel before taking further action.",
+  stopped: "Build cancelled by provider",
   held: "On hold. Review before scheduling again.",
   uncertain: "Result unknown. Check Vercel. No automatic retry.",
   cancelled: "Cancelled",
@@ -25,6 +29,9 @@ export function ScheduledPublish({
   const [error, setError] = useState(false);
   const active =
     !!job && ["queued", "checking", "sending"].includes(job.status);
+  const polling =
+    active ||
+    Boolean(job?.deployment && ["submitted", "building"].includes(job.status));
   useEffect(() => {
     if (busy) return;
     let current = true;
@@ -40,12 +47,12 @@ export function ScheduledPublish({
       }
     }
     void read();
-    const timer = active ? setInterval(() => void read(), 4000) : undefined;
+    const timer = polling ? setInterval(() => void read(), 4000) : undefined;
     return () => {
       current = false;
       clearInterval(timer);
     };
-  }, [appId, busy, active]);
+  }, [appId, busy, polling]);
   async function change(cancel: boolean, mode?: "hold" | "resume") {
     setBusy(true);
     setError(false);
@@ -91,12 +98,18 @@ export function ScheduledPublish({
         Separate from review reminders. Requires a synced GitHub version,
         successful checks and an existing root-level Vercel production project
         with Git deployments explicitly disabled in vercel.json. Keep Dyad open.
-        Restarting or a delay of 15 minutes puts the release on hold.
+        You can allow one exact release after restart when secure storage is
+        available. A delay of 15 minutes puts the release on hold. Build status
+        is checked for up to one hour.
       </p>
       {job && (
         <p role="status">
           {job.project} · {job.sha.slice(0, 10)} ·{" "}
           {new Date(job.due).toLocaleString()} · {labels[job.status]}
+          {job.restart &&
+            job.status === "queued" &&
+            " · Approved across restarts on this device"}
+          {job.deployment && " · " + job.deployment}
         </p>
       )}
       {active && job.status !== "sending" && (

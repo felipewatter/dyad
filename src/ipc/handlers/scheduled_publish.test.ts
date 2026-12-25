@@ -1,5 +1,9 @@
 import { it, expect, vi, afterEach } from "vitest";
-import { inspectCandidate, sendRelease } from "./scheduled_publish";
+import {
+  inspectCandidate,
+  sendRelease,
+  observeRelease,
+} from "./scheduled_publish";
 vi.mock("electron", () => ({}));
 vi.mock("../../db", () => ({
   db: {
@@ -119,4 +123,54 @@ it.each([
   const http = simulate({ [key]: value });
   await expect(inspectCandidate(1)).rejects.toThrow();
   expect(http.mock.calls.every((c) => c[1].method === "GET")).toBe(true);
+});
+
+const submitted = {
+  id: "job",
+  sha,
+  due: 123,
+  project: "site",
+  projectId: "proj",
+  deployment: "new",
+  status: "submitted" as const,
+};
+it.each(["READY", "BUILDING", "CANCELED", "ERROR"])(
+  "reads only the matching %s build",
+  async (readyState) => {
+    const http = simulate({
+      "/v13/deployments": {
+        readyState,
+        id: "new",
+        projectId: "proj",
+        target: "production",
+        meta: { githubCommitSha: sha },
+      },
+    });
+    expect(await observeRelease(1, submitted)).toBe(
+      (
+        {
+          READY: "ready",
+          BUILDING: "building",
+          CANCELED: "stopped",
+          ERROR: "failed",
+        } as Record<string, string>
+      )[readyState],
+    );
+    expect(http).toHaveBeenCalledExactlyOnceWith(
+      "https://host.invalid/v13/deployments/new?teamId=team",
+      expect.objectContaining({ method: "GET" }),
+    );
+  },
+);
+it("does not attribute another project's build", async () => {
+  simulate({
+    "/v13/deployments": {
+      readyState: "READY",
+      id: "new",
+      projectId: "wrong",
+      target: "production",
+      meta: { githubCommitSha: sha },
+    },
+  });
+  await expect(observeRelease(1, submitted)).rejects.toThrow();
 });

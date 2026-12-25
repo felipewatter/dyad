@@ -182,6 +182,20 @@ export const publishRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("cancel"), appId, id: z.string().uuid() }),
 ]);
 export const publishRecord = z.object({
+  restart: z.boolean().optional(),
+  destination: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  projectId: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,200}$/)
+    .optional(),
+  deployment: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,200}$/)
+    .optional(),
+  submittedAt: z.number().int().optional(),
   binding: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -197,6 +211,10 @@ export const publishRecord = z.object({
     "held",
     "cancelled",
     "submitted",
+    "building",
+    "ready",
+    "failed",
+    "stopped",
     "uncertain",
   ]),
 });

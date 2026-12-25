@@ -1282,6 +1282,11 @@ async function createFreshStartupWindow(): Promise<void> {
   }
   createWindow({ windowSessionId: PRIMARY_WINDOW_SESSION_ID });
   hasCreatedInitialWindow = true;
+  void import("./ipc/handlers/scheduled_publish")
+    .then(({ startScheduledPublish }) => {
+      if (!isAppQuitting) startScheduledPublish();
+    })
+    .catch(() => logger.warn("Could not start the local release queue."));
 }
 
 configureWindowProductController({

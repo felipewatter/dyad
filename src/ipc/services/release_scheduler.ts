@@ -1,6 +1,8 @@
 import { randomUUID, createHash } from "node:crypto";
 import {
   existsSync,
+  readdirSync,
+  unlinkSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -27,15 +29,51 @@ export interface Candidate {
   production: string;
   repoId: number;
 }
-type Job = { record: PublishRecord; target: Candidate };
+type Job = { record: PublishRecord; appId: number };
+function digest(value: unknown) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+function destination(t: Candidate) {
+  return digest([
+    t.account,
+    t.project,
+    t.repoId,
+    t.owner,
+    t.repo,
+    t.team,
+    t.branch,
+  ]);
+}
+function permission(appId: number, r: PublishRecord) {
+  return (
+    "dyad-release-v1:" +
+    digest([
+      appId,
+      r.id,
+      r.due,
+      r.sha,
+      r.project,
+      r.projectId,
+      r.binding,
+      r.destination,
+    ])
+  );
+}
+type Outcome = "ready" | "building" | "failed" | "stopped";
 interface Dependencies {
   inspect: (appId: number) => Promise<Candidate>;
   approve: (
     target: Candidate,
     due: number,
     previous?: Readonly<PublishRecord>,
-  ) => Promise<boolean>;
-  send: (target: Candidate) => Promise<void>;
+  ) => Promise<boolean | "restart">;
+  protect?: (value: string) => Buffer;
+  open?: (value: Buffer) => string;
+  observe?: (
+    appId: number,
+    record: Readonly<PublishRecord>,
+  ) => Promise<Outcome>;
+  send: (target: Candidate) => Promise<string | void>;
   now: () => number;
   folder: string;
 }
@@ -46,13 +84,109 @@ function unavailable(): never {
     DyadErrorKind.Precondition,
   );
 }
-// A record on disk is informational only. Only an approval in this process can
-// create a runnable job. A write-once receipt survives an interrupted POST.
+// Ordinary queue records never authorize a send. Restart consent additionally
+// requires a separate OS-protected grant for this exact job, consumed before
+// revalidation. A write-once receipt survives an interrupted POST.
 export class ReleaseScheduler {
   private jobs = new Map<number, Job>();
   private scheduling = new Set<number>();
   private running = false;
-  constructor(private deps: Dependencies) {}
+  private watching = new Map<number, { id: string; next: number }>();
+  constructor(private deps: Dependencies) {
+    if (!existsSync(deps.folder)) return;
+    for (const name of readdirSync(deps.folder)) {
+      if (!/^[1-9]\d*\.json$/.test(name)) continue;
+      const appId = Number(name.slice(0, -5));
+      if (!Number.isSafeInteger(appId)) continue;
+      try {
+        const record = this.read(appId);
+        if (!record) continue;
+        if (record.status === "submitted" || record.status === "building") {
+          this.watch(appId, record);
+          continue;
+        }
+        if (record.status !== "queued" || !record.restart) continue;
+        const file = this.grant(record);
+        if (
+          record.binding &&
+          record.destination &&
+          record.projectId &&
+          this.deps.open &&
+          record.due > deps.now() - 15 * minute &&
+          record.due <= deps.now() + 7 * 24 * 60 * minute &&
+          existsSync(file) &&
+          deps.open?.(readFileSync(file)) === permission(appId, record)
+        ) {
+          this.jobs.set(appId, { appId, record });
+        } else {
+          this.revoke(record);
+          this.save(appId, { ...record, status: "held" });
+        }
+      } catch {
+        // Corrupt or locked grants are never treated as current consent.
+        try {
+          const record = this.read(appId);
+          if (record?.status === "queued")
+            this.save(appId, { ...record, status: "held" });
+        } catch {
+          /* Skip this unreadable record only. */
+        }
+      }
+    }
+  }
+  private grant(record: PublishRecord) {
+    return join(this.deps.folder, record.id + ".approval");
+  }
+  private revoke(record: PublishRecord) {
+    if (record.restart && existsSync(this.grant(record)))
+      unlinkSync(this.grant(record));
+  }
+  private watch(appId: number, record: PublishRecord) {
+    if (
+      this.deps.observe &&
+      record.deployment &&
+      record.submittedAt !== undefined
+    )
+      this.watching.set(appId, {
+        id: record.id,
+        next: this.deps.now() + 30000,
+      });
+  }
+  private async reconcile() {
+    if (!this.deps.observe) return;
+    for (const [appId, item] of this.watching) {
+      if (item.next > this.deps.now()) continue;
+      item.next = this.deps.now() + 30000;
+      try {
+        const record = this.read(appId);
+        if (
+          !record ||
+          record.id !== item.id ||
+          record.submittedAt === undefined ||
+          !["submitted", "building"].includes(record.status)
+        ) {
+          this.watching.delete(appId);
+          continue;
+        }
+        const age = this.deps.now() - record.submittedAt;
+        const state =
+          age < 0 || age >= 60 * minute
+            ? "uncertain"
+            : await this.deps.observe(appId, record);
+        if (
+          this.watching.get(appId) !== item ||
+          this.read(appId)?.id !== item.id
+        )
+          continue;
+        if (record.status !== state)
+          this.save(appId, { ...record, status: state });
+        if (state !== "building") this.watching.delete(appId);
+      } catch {
+        // Only repeat the read. The original POST must never be retried.
+        item.next = this.deps.now() + minute;
+      }
+    }
+  }
   private path(id: number) {
     return join(this.deps.folder, String(id) + ".json");
   }
@@ -76,14 +210,18 @@ export class ReleaseScheduler {
   private status(appId: number) {
     const active = this.jobs.get(appId);
     if (active) return { ...active.record };
-    if (!existsSync(this.path(appId))) return null;
-    const stored = publishRecord.parse(
-      JSON.parse(readFileSync(this.path(appId), "utf8")),
-    );
+    const stored = this.read(appId);
+    if (!stored) return null;
     if (stored.status === "queued" || stored.status === "checking")
       stored.status = "held";
     if (stored.status === "sending") stored.status = "uncertain";
     return stored;
+  }
+  private read(appId: number) {
+    if (!existsSync(this.path(appId))) return null;
+    return publishRecord.parse(
+      JSON.parse(readFileSync(this.path(appId), "utf8")),
+    );
   }
   async handle(request: PublishRequest): Promise<PublishRecord | null> {
     const { appId } = request;
@@ -96,6 +234,7 @@ export class ReleaseScheduler {
         active.record.status === "sending"
       )
         unavailable();
+      this.revoke(active.record);
       this.jobs.delete(appId);
       active.record.status = request.action === "hold" ? "held" : "cancelled";
       this.save(appId, active.record);
@@ -130,6 +269,7 @@ export class ReleaseScheduler {
         this.jobs.get(appId) === active &&
         active.record.due <= this.deps.now()
       ) {
+        this.revoke(active.record);
         this.jobs.delete(appId);
         active.record.status = "held";
         this.save(appId, active.record);
@@ -137,9 +277,7 @@ export class ReleaseScheduler {
     };
     try {
       const target = await this.deps.inspect(appId);
-      const binding = createHash("sha256")
-        .update(JSON.stringify(target))
-        .digest("hex");
+      const binding = digest(target);
       if (
         previous &&
         (previous.binding !== binding || previous.sha !== target.sha)
@@ -148,18 +286,7 @@ export class ReleaseScheduler {
       // A replacement may move the time or revision, never the destination.
       if (
         target.appId !== appId ||
-        (active &&
-          (
-            [
-              "account",
-              "project",
-              "repoId",
-              "owner",
-              "repo",
-              "team",
-              "branch",
-            ] as const
-          ).some((k) => target[k] !== active.target[k]))
+        (active && destination(target) !== active.record.destination)
       )
         unavailable();
       const blocked = () =>
@@ -168,16 +295,15 @@ export class ReleaseScheduler {
         !validTime() ||
         existsSync(this.receipt(target)) ||
         [...this.jobs.values()].some(
-          (j) => j !== active && j.target.project === target.project,
+          (j) => j !== active && j.record.projectId === target.project,
         );
       if (blocked()) unavailable();
-      if (
-        !(await this.deps.approve(
-          target,
-          due,
-          active ? { ...active.record } : undefined,
-        ))
-      ) {
+      const approval = await this.deps.approve(
+        target,
+        due,
+        active ? { ...active.record } : undefined,
+      );
+      if (!approval) {
         holdExpired();
         return this.status(appId);
       }
@@ -188,10 +314,31 @@ export class ReleaseScheduler {
         due,
         sha: target.sha,
         project: target.name,
+        projectId: target.project,
+        destination: destination(target),
+        restart: approval === "restart",
         status: "queued",
       };
-      this.save(appId, record);
-      this.jobs.set(appId, { target, record });
+      if (record.restart) {
+        if (!this.deps.protect || !this.deps.open) unavailable();
+        const value = permission(appId, record);
+        const sealed = this.deps.protect(value);
+        if (this.deps.open(sealed) !== value || blocked()) unavailable();
+        writeFileSync(this.grant(record), sealed, {
+          mode: 0o600,
+          flag: "wx",
+          flush: true,
+        });
+      }
+      try {
+        if (active) this.revoke(active.record);
+        this.save(appId, record);
+      } catch (error) {
+        this.revoke(record);
+        throw error;
+      }
+      this.watching.delete(appId);
+      this.jobs.set(appId, { appId, record });
       return { ...record };
     } finally {
       this.scheduling.delete(appId);
@@ -206,8 +353,7 @@ export class ReleaseScheduler {
         (a, b) => a.record.due - b.record.due,
       );
       for (const job of due) {
-        const { record, target } = job;
-        const { appId } = target;
+        const { record, appId } = job;
         const current = () => this.jobs.get(appId) === job;
         if (
           !current() ||
@@ -220,12 +366,13 @@ export class ReleaseScheduler {
           this.deps.now() - record.due < 15 * minute;
         let attempted = false;
         try {
+          if (record.restart && !existsSync(this.grant(record))) unavailable();
+          this.revoke(record);
           record.status = "checking";
           if (!timely()) unavailable();
-          const live = await this.deps.inspect(appId);
+          const target = await this.deps.inspect(appId);
           if (!current()) continue;
-          if (JSON.stringify(live) !== JSON.stringify(target) || !timely())
-            unavailable();
+          if (digest(target) !== record.binding || !timely()) unavailable();
           record.status = "sending";
           this.save(appId, record);
           writeFileSync(this.receipt(target), record.id, {
@@ -234,8 +381,13 @@ export class ReleaseScheduler {
             flush: true,
           });
           attempted = true;
-          await this.deps.send(target);
+          const deployment = await this.deps.send(target);
           record.status = "submitted";
+          if (deployment) {
+            record.deployment = deployment;
+            record.submittedAt = this.deps.now();
+            this.watch(appId, record);
+          }
         } catch {
           record.status = attempted ? "uncertain" : "held";
         } finally {
@@ -249,6 +401,7 @@ export class ReleaseScheduler {
           }
         }
       }
+      await this.reconcile();
     } finally {
       this.running = false;
     }

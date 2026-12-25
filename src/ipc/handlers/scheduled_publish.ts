@@ -1,4 +1,4 @@
-import { app, dialog } from "electron";
+import { app, dialog, safeStorage } from "electron";
 import { join } from "node:path";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
@@ -13,7 +13,7 @@ import {
   ReleaseScheduler,
   type Candidate,
 } from "../services/release_scheduler";
-import type { PublishRequest } from "../types/vercel";
+import type { PublishRecord, PublishRequest } from "../types/vercel";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_.-]{1,200}$/);
 const hash = z.string().regex(/^[a-f0-9]{40}$/);
@@ -215,22 +215,89 @@ export async function sendRelease(t: Candidate) {
       gitSource: { type: "github", repoId: t.repoId, ref: t.sha, sha: t.sha },
     },
   );
-  z.object({
-    id: identifier,
-    projectId: z.literal(t.project),
-    target: z.literal("production"),
-    meta: z.object({ githubCommitSha: z.literal(t.sha) }),
-  }).parse(response);
+  return z
+    .object({
+      id: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/),
+      projectId: z.literal(t.project),
+      target: z.literal("production"),
+      meta: z.object({ githubCommitSha: z.literal(t.sha) }),
+    })
+    .parse(response).id;
+}
+export async function observeRelease(
+  appId: number,
+  record: Readonly<PublishRecord>,
+) {
+  const row = await db.query.apps.findFirst({ where: eq(apps.id, appId) });
+  if (
+    !row?.vercelProjectId ||
+    row.vercelProjectId !== record.projectId ||
+    !record.deployment
+  )
+    stop();
+  const id = z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,200}$/)
+    .parse(record.deployment);
+  const result = await api(
+    scoped("/v13/deployments/" + id, row.vercelTeamId ?? null),
+    readSettings().vercelAccessToken?.value,
+  );
+  const { readyState } = z
+    .object({
+      id: z.literal(id),
+      projectId: z.literal(row.vercelProjectId),
+      target: z.literal("production"),
+      meta: z.object({ githubCommitSha: z.literal(record.sha) }),
+      readyState: z.enum([
+        "INITIALIZING",
+        "QUEUED",
+        "BUILDING",
+        "READY",
+        "ERROR",
+        "CANCELED",
+      ]),
+    })
+    .parse(result);
+  switch (readyState) {
+    case "READY":
+      return "ready" as const;
+    case "ERROR":
+      return "failed" as const;
+    case "CANCELED":
+      return "stopped" as const;
+    default:
+      return "building" as const;
+  }
+}
+function protectedStorage() {
+  return (
+    safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" ||
+      ["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"].includes(
+        safeStorage.getSelectedStorageBackend(),
+      ))
+  );
 }
 let scheduler: ReleaseScheduler | undefined;
-export async function handleScheduledPublish(request: PublishRequest) {
+export function startScheduledPublish() {
   if (!scheduler) {
     scheduler = new ReleaseScheduler({
       folder: join(app.getPath("userData"), "scheduled-releases"),
       now: Date.now,
       inspect: inspectCandidate,
       send: sendRelease,
+      observe: observeRelease,
+      protect: (value) => {
+        if (!protectedStorage()) stop();
+        return safeStorage.encryptString(value);
+      },
+      open: (bytes) => {
+        if (!protectedStorage()) stop();
+        return safeStorage.decryptString(bytes);
+      },
       approve: async (t, due, previous) => {
+        const restart = protectedStorage();
         const answer = await dialog.showMessageBox({
           type: "warning",
           message: previous
@@ -253,13 +320,24 @@ export async function handleScheduledPublish(request: PublishRequest) {
             "Account " + t.account,
             new Date(due).toString(),
             new Date(due).toISOString(),
-            "Confirm that required reviews and checks are complete and no other pipeline will publish this version. Keep Dyad open. Restarting requires new approval.",
+            "Confirm that required reviews and checks are complete and no other pipeline will publish this version. Dyad must be running within 15 minutes of the scheduled time.",
+            ...(restart
+              ? [
+                  "The restart option lets this device publish this exact version once after reopening Dyad, without asking again.",
+                ]
+              : ["Restarting requires new approval."]),
           ].join("\n"),
-          buttons: ["Cancel", "Approve scheduled production release"],
+          buttons: [
+            "Cancel",
+            "Approve for this session",
+            ...(restart ? ["Approve once across restarts"] : []),
+          ],
           cancelId: 0,
           defaultId: 0,
         });
-        return answer.response === 1;
+        return restart && answer.response === 2
+          ? "restart"
+          : answer.response === 1;
       },
     });
     const timer = setInterval(() => {
@@ -268,8 +346,11 @@ export async function handleScheduledPublish(request: PublishRequest) {
     timer.unref();
     app.once("before-quit", () => clearInterval(timer));
   }
+  return scheduler;
+}
+export async function handleScheduledPublish(request: PublishRequest) {
   try {
-    return await scheduler.handle(request);
+    return await startScheduledPublish().handle(request);
   } catch {
     stop();
   }

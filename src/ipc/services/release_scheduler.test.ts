@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ReleaseScheduler } from "./release_scheduler";
@@ -191,4 +191,97 @@ it("holds the selected version without submitting it", async () => {
   await q.tick();
   expect(deps.send).not.toHaveBeenCalled();
   expect(await status(new ReleaseScheduler(deps))).toBe("held");
+});
+
+const persistent = {
+  ...deps,
+  get folder() {
+    return deps.folder;
+  },
+  approve: async () => "restart" as const,
+  protect: (v: string) => Buffer.from(v),
+  open: (v: Buffer) => v.toString(),
+};
+it("resumes one exact approved release after multiple restarts", async () => {
+  q = new ReleaseScheduler(persistent);
+  await arm();
+  expect(await status(new ReleaseScheduler(persistent))).toBe("queued");
+  now = 1500;
+  await new ReleaseScheduler(persistent).tick();
+  await new ReleaseScheduler(persistent).tick();
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+});
+it.each(["time", "project", "locked", "expired", "moved", "cancel", "hold"])(
+  "blocks a restarted job after %s",
+  async (mode) => {
+    q = new ReleaseScheduler(persistent);
+    const job = (await arm())!;
+    const path = join(deps.folder, "1.json");
+    const old = readFileSync(path);
+    if (mode === "cancel" || mode === "hold") {
+      await q.handle({ appId: 1, id: job.id, action: mode });
+      writeFileSync(path, old);
+    }
+    if (mode === "time")
+      writeFileSync(path, JSON.stringify({ ...job, due: 999 }));
+    if (mode === "project")
+      writeFileSync(path, JSON.stringify({ ...job, projectId: "wrong" }));
+    if (mode === "moved")
+      deps.inspect.mockResolvedValueOnce({ ...target, sha: "b".repeat(40) });
+    now = mode === "expired" ? 901000 : 1000;
+    q = new ReleaseScheduler({
+      ...persistent,
+      open:
+        mode === "locked"
+          ? () => {
+              throw Error();
+            }
+          : persistent.open,
+    });
+    await q.tick();
+    expect(await status(q)).toBe("held");
+    await new ReleaseScheduler(persistent).tick();
+    expect(deps.send).not.toHaveBeenCalled();
+  },
+);
+it.each(["ready", "failed", "stopped"] as const)(
+  "tracks %s across restart without sending twice",
+  async (state) => {
+    const send = vi.fn(async () => "build");
+    const observe = vi
+      .fn()
+      .mockRejectedValueOnce(Error())
+      .mockResolvedValueOnce("building")
+      .mockResolvedValueOnce(state);
+    const config = { ...deps, send, observe };
+    q = new ReleaseScheduler(config);
+    await arm();
+    now = 1000;
+    await q.tick();
+    q = new ReleaseScheduler(config);
+    now += 30000;
+    await q.tick();
+    expect(await status()).toBe("submitted");
+    now += 60000;
+    await q.tick();
+    expect(await status()).toBe("building");
+    now += 30000;
+    await q.tick();
+    expect(await status()).toBe(state);
+    now += 60000;
+    await q.tick();
+    expect(observe).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
+it("limits monitoring to an hour", async () => {
+  const observe = vi.fn();
+  q = new ReleaseScheduler({ ...deps, send: async () => "build", observe });
+  await arm();
+  now = 1000;
+  await q.tick();
+  now += 3600000;
+  await q.tick();
+  expect(await status()).toBe("uncertain");
+  expect(observe).not.toHaveBeenCalled();
 });
