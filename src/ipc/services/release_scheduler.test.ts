@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ReleaseScheduler } from "./release_scheduler";
+const target = {
+  appId: 1,
+  sha: "a".repeat(40),
+  project: "p",
+  name: "site",
+  team: "t",
+  account: "t",
+  owner: "org",
+  repo: "app",
+  branch: "main",
+  repoId: 10,
+  production: "old",
+};
+let now: number;
+const deps = {
+  inspect: vi.fn(async (appId: number) => ({ ...target, appId })),
+  approve: vi.fn(async () => true),
+  send: vi.fn(async () => {}),
+  now: () => now,
+  folder: "",
+};
+let q: ReleaseScheduler;
+const arm = () => q.handle({ action: "schedule", due: 1000, appId: 1 });
+const status = async (s = q) =>
+  (await s.handle({ action: "status", appId: 1 }))?.status;
+beforeEach(() => {
+  vi.clearAllMocks();
+  now = 1;
+  deps.folder = mkdtempSync(join(tmpdir(), "release-"));
+  q = new ReleaseScheduler(deps);
+});
+afterEach(() => rmSync(deps.folder, { force: true, recursive: true }));
+it("requires approval", async () => {
+  deps.approve.mockResolvedValueOnce(false);
+  expect(await arm()).toBeNull();
+  now = 1000;
+  await q.tick();
+  expect(deps.send).not.toHaveBeenCalled();
+});
+it("deduplicates ticks, attempts and targets", async () => {
+  await arm();
+  await q.tick();
+  expect(deps.send).not.toHaveBeenCalled();
+  await expect(
+    q.handle({ action: "schedule", appId: 2, due: 1000 }),
+  ).rejects.toThrow();
+  now = 1000;
+  await Promise.all([q.tick(), q.tick()]);
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+  expect(await status()).toBe("submitted");
+  await expect(
+    new ReleaseScheduler(deps).handle({
+      action: "schedule",
+      appId: 1,
+      due: 2000,
+    }),
+  ).rejects.toThrow();
+});
+it.each(["sha", "repo", "account", "team", "project", "production", "branch"])(
+  "holds a changed %s",
+  async (key) => {
+    await arm();
+    deps.inspect.mockResolvedValueOnce({ ...target, [key]: "changed" });
+    now = 1000;
+    await q.tick();
+    expect(await status()).toBe("held");
+    expect(deps.send).not.toHaveBeenCalled();
+  },
+);
+it("cancels during inspection", async () => {
+  const job = await arm();
+  now = 1000;
+  deps.inspect.mockImplementationOnce(async () => {
+    await q.handle({ action: "cancel", appId: 1, id: job!.id });
+    return target;
+  });
+  await q.tick();
+  expect(await status()).toBe("cancelled");
+  expect(deps.send).not.toHaveBeenCalled();
+});
+it("holds after restart or missed window", async () => {
+  await arm();
+  now = 1000;
+  const other = new ReleaseScheduler(deps);
+  await other.tick();
+  expect(await status(other)).toBe("held");
+  now += 900000;
+  await q.tick();
+  expect(await status()).toBe("held");
+  expect(deps.send).not.toHaveBeenCalled();
+});
+it("does not retry an uncertain outcome", async () => {
+  await arm();
+  now = 1000;
+  deps.send.mockRejectedValueOnce(Error());
+  await q.tick();
+  await q.tick();
+  expect(await status(new ReleaseScheduler(deps))).toBe("uncertain");
+  expect(deps.send).toHaveBeenCalledTimes(1);
+});
+it("isolates a failed check from other projects", async () => {
+  await arm();
+  deps.inspect.mockResolvedValueOnce({ ...target, appId: 2, project: "q" });
+  await q.handle({ action: "schedule", appId: 2, due: 2000 });
+  deps.inspect
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce({ ...target, appId: 2, project: "q" });
+  now = 2000;
+  await q.tick();
+  expect(await status()).toBe("held");
+  expect(deps.send).toHaveBeenCalledTimes(1);
+});

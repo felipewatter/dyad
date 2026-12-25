@@ -1610,7 +1610,9 @@ export async function verifyGithubConnection({
   appId,
   requireSynced = false,
   requirePushable = false,
+  onVerified,
 }: {
+  onVerified?: (sha: string) => void;
   appId: number;
   requireSynced?: boolean;
   requirePushable?: boolean;
@@ -1756,6 +1758,7 @@ export async function verifyGithubConnection({
           );
         }
       }
+      if (requireSynced) onVerified?.(remoteSha);
       return { owner: app.githubOrg, repo: app.githubRepo, branch };
     },
   );

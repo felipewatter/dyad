@@ -1,0 +1,119 @@
+import { useState, useEffect } from "react";
+import { ipc } from "@/ipc/types";
+import { Button } from "@/components/ui/button";
+import type { PublishRecord } from "@/ipc/types/vercel";
+
+const labels = {
+  queued: "Approved and scheduled",
+  checking: "Rechecking the approved version",
+  sending: "Contacting Vercel",
+  submitted: "Submitted. Check Vercel for the build result.",
+  held: "On hold. Review before scheduling again.",
+  uncertain: "Result unknown. Check Vercel. No automatic retry.",
+  cancelled: "Cancelled",
+};
+export function ScheduledPublish({
+  appId,
+  linked,
+}: {
+  appId: number;
+  linked: boolean;
+}) {
+  const [time, setTime] = useState("");
+  const [job, setJob] = useState<PublishRecord | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const active =
+    !!job && ["queued", "checking", "sending"].includes(job.status);
+  useEffect(() => {
+    if (busy) return;
+    let current = true;
+    async function read() {
+      try {
+        const result = await ipc.vercel.scheduledPublish({
+          appId,
+          action: "status",
+        });
+        if (current) setJob(result);
+      } catch {
+        if (current) setError(true);
+      }
+    }
+    void read();
+    const timer = active ? setInterval(() => void read(), 4000) : undefined;
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [appId, busy, active]);
+  async function change(cancel: boolean) {
+    setBusy(true);
+    setError(false);
+    try {
+      setJob(
+        await ipc.vercel.scheduledPublish(
+          cancel && job
+            ? { appId, action: "cancel", id: job.id }
+            : { appId, action: "schedule", due: new Date(time).getTime() },
+        ),
+      );
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!linked && !job) return null;
+  return (
+    <section className="space-y-2 rounded-lg border p-4">
+      <h3 className="font-medium">Automatic production release</h3>
+      <p className="text-sm text-muted-foreground">
+        Separate from review reminders. Requires a synced GitHub version,
+        successful checks and an existing root-level Vercel production project
+        with Git deployments explicitly disabled in vercel.json. Keep Dyad open.
+        Restarting or a delay of 15 minutes puts the release on hold.
+      </p>
+      {job && (
+        <p role="status">
+          {job.project} · {job.sha.slice(0, 10)} ·{" "}
+          {new Date(job.due).toLocaleString()} · {labels[job.status]}
+        </p>
+      )}
+      {active && job.status !== "sending" && (
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => void change(true)}
+        >
+          Cancel automatic release
+        </Button>
+      )}
+      {linked && !active && (
+        <>
+          <label className="block text-sm">
+            Release within seven days (
+            {Intl.DateTimeFormat().resolvedOptions().timeZone}){" "}
+            <input
+              type="datetime-local"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+            />
+          </label>
+          <Button
+            variant="outline"
+            disabled={!time || busy}
+            onClick={() => void change(false)}
+          >
+            Verify and review automatic release
+          </Button>
+        </>
+      )}
+      {error && (
+        <p role="alert">
+          Could not confirm the schedule. Check the time, current GitHub checks
+          and Vercel production history before retrying.
+        </p>
+      )}
+    </section>
+  );
+}

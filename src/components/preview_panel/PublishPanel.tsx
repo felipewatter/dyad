@@ -1,4 +1,5 @@
 import { ReleaseReview } from "./ReleaseReview";
+import { ScheduledPublish } from "./ScheduledPublish";
 import { useEffect, useState } from "react";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
@@ -191,6 +192,11 @@ export const PublishPanel = () => {
 
         <ReleaseReview
           key={"review-" + app.id}
+          appId={app.id}
+          linked={linked?.provider === "github" && !!app.vercelProjectId}
+        />
+        <ScheduledPublish
+          key={"auto-" + app.id}
           appId={app.id}
           linked={linked?.provider === "github" && !!app.vercelProjectId}
         />

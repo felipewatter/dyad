@@ -627,6 +627,10 @@ async function handleDisconnectVercelProject(
 
 // --- Registration ---
 export function registerVercelHandlers() {
+  createTypedHandler(vercelContracts.scheduledPublish, async (_, request) => {
+    const { handleScheduledPublish } = await import("./scheduled_publish");
+    return handleScheduledPublish(request);
+  });
   // DO NOT LOG this handler because tokens are sensitive
   createTypedHandler(vercelContracts.saveToken, async (event, params) => {
     await handleSaveVercelToken(event, params);

@@ -158,7 +158,39 @@ export type CreateVercelProjectResult = z.infer<
 // Vercel Contracts
 // =============================================================================
 
+const appId = z.number().int().positive();
+export const publishRequest = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("schedule"),
+    appId,
+    due: z.number().int().positive(),
+  }),
+  z.object({ action: z.literal("status"), appId }),
+  z.object({ action: z.literal("cancel"), appId, id: z.string().uuid() }),
+]);
+export const publishRecord = z.object({
+  id: z.string().uuid(),
+  due: z.number().int(),
+  sha: z.string().regex(/^[a-f0-9]{40}$/),
+  project: z.string(),
+  status: z.enum([
+    "queued",
+    "checking",
+    "sending",
+    "held",
+    "cancelled",
+    "submitted",
+    "uncertain",
+  ]),
+});
+export type PublishRecord = z.infer<typeof publishRecord>;
+export type PublishRequest = z.infer<typeof publishRequest>;
 export const vercelContracts = {
+  scheduledPublish: defineContract({
+    channel: "vercel:scheduled-publish",
+    input: publishRequest,
+    output: publishRecord.nullable(),
+  }),
   saveToken: defineContract({
     channel: "vercel:save-token",
     input: SaveVercelAccessTokenParamsSchema,
