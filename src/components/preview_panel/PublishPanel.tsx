@@ -1,3 +1,4 @@
+import { ReleaseReview } from "./ReleaseReview";
 import { useEffect, useState } from "react";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
@@ -188,6 +189,11 @@ export const PublishPanel = () => {
           </CardContent>
         </Card>
 
+        <ReleaseReview
+          key={"review-" + app.id}
+          appId={app.id}
+          linked={linked?.provider === "github" && !!app.vercelProjectId}
+        />
         <DeploymentSection appId={selectedAppId} app={app} />
       </div>
     </div>
