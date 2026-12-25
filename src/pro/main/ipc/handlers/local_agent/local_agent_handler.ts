@@ -1,4 +1,8 @@
-import { createFailureCycleMonitor, cycleWarning } from "./failure_cycle";
+import {
+  createFailureCycleMonitor,
+  cycleWarning,
+  turnSteps,
+} from "./failure_cycle";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { shellExecutionGuidance } from "@/shared/shell_capability";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
@@ -1480,6 +1484,7 @@ export async function handleLocalAgentStream(
     let usedAttachmentAccessTool = false;
     // Track total steps across all passes to detect step limit
     let totalStepsExecuted = 0;
+    const budget = turnSteps(maxToolCallSteps);
     let hitStepLimit = false;
     let modelRefused = false;
 
@@ -1527,6 +1532,7 @@ export async function handleLocalAgentStream(
       compactBeforeNextStep = false;
       postMidTurnCompactionStartStep = null;
 
+      const accounting = budget.begin();
       let passProducedChatText = false;
       let responseMessages: ModelMessage[] = [];
       let steps: Array<{
@@ -1607,7 +1613,8 @@ export async function handleLocalAgentStream(
             messages: sanitizedAttemptMessages,
             tools: allTools,
             stopWhen: [
-              stepCountIs(maxToolCallSteps),
+              stepCountIs(Math.max(1, budget.remaining())),
+              () => budget.remaining() === 0,
               () => pausedForFailures,
               // Stop after the integration tool so the next stream is started
               // with a freshly built system prompt that includes the new
@@ -1790,6 +1797,7 @@ export async function handleLocalAgentStream(
               return result;
             },
             onStepFinish: async (step) => {
+              accounting.step();
               const cycle = repeatedFailures(step.content);
               // Isolated workspaces and coordinated turns have their own
               // completion barriers. Leave those paths advisory.
@@ -2277,10 +2285,12 @@ export async function handleLocalAgentStream(
       }
 
       // Track total steps for step limit detection
-      totalStepsExecuted +=
+      accounting.reconcile(
         modelClient.model instanceof ClaudeCodeModel
           ? modelClient.model.stepsExecuted
-          : steps.length;
+          : steps.length,
+      );
+      totalStepsExecuted = maxToolCallSteps - budget.remaining();
 
       if (responseMessages.length > 0 || allInjectedMessages.length > 0) {
         // For mid-turn compaction, slice off pre-compaction messages
@@ -2390,7 +2400,7 @@ export async function handleLocalAgentStream(
       // A follow-up pass is part of the same turn and keeps its tool budgets.
       // Once a per-turn limit is used up, retrying would only hit it again; the
       // incomplete todos stay persisted for the user's next message instead.
-      if (hasExhaustedTurnToolBudget(ctx)) {
+      if (budget.remaining() === 0 || hasExhaustedTurnToolBudget(ctx)) {
         logger.info(
           `Skipping todo follow-up pass for chat ${req.chatId}: a per-turn tool limit was reached`,
         );

@@ -112,3 +112,21 @@ it("treats very deep or oversized inputs as unknown", () => {
   for (const input of [obj, { path: "a".repeat(8193) }])
     expect(monitor(Array(4).fill({ ...fail("run_tests"), input }))).toBe(false);
 });
+
+import { turnSteps } from "./failure_cycle";
+it("preserves observed work across replay and completion without charging a returned step twice", () => {
+  const budget = turnSteps(5);
+  const first = budget.begin();
+  first.step();
+  first.step();
+  first.reconcile(2);
+  expect(budget.remaining()).toBe(3);
+  const continuation = budget.begin();
+  continuation.step();
+  continuation.reconcile(2);
+  expect(budget.remaining()).toBe(1);
+  continuation.step();
+  expect(budget.remaining()).toBe(0);
+  budget.begin().reconcile(20);
+  expect(budget.remaining()).toBe(0);
+});

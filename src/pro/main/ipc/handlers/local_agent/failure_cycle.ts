@@ -122,3 +122,27 @@ export function createFailureCycleMonitor() {
     return false;
   };
 }
+
+// Account for completed steps even on attempts whose result is discarded.
+// Mandatory explorer synthesis still needs one closing step for its response.
+export function turnSteps(limit: number) {
+  let spent = 0;
+  return {
+    remaining: () => Math.max(0, limit - spent),
+    begin() {
+      let observed = 0;
+      return {
+        step() {
+          spent++;
+          observed++;
+        },
+        reconcile(count: number) {
+          if (Number.isSafeInteger(count) && count > observed) {
+            spent += count - observed;
+            observed = count;
+          }
+        },
+      };
+    },
+  };
+}
