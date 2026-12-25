@@ -73,7 +73,8 @@ interface Dependencies {
     appId: number,
     record: Readonly<PublishRecord>,
   ) => Promise<Outcome>;
-  send: (target: Candidate) => Promise<string | void>;
+  locate?: (appId: number, record: Readonly<PublishRecord>) => Promise<string>;
+  send: (target: Candidate, id: string) => Promise<string | void>;
   now: () => number;
   folder: string;
 }
@@ -101,7 +102,15 @@ export class ReleaseScheduler {
       try {
         const record = this.read(appId);
         if (!record) continue;
-        if (record.status === "submitted" || record.status === "building") {
+        if (
+          record.status === "sending" &&
+          record.submittedAt !== undefined &&
+          deps.locate
+        ) {
+          record.status = "locating";
+          this.save(appId, record);
+        }
+        if (["submitted", "building", "locating"].includes(record.status)) {
           this.watch(appId, record);
           continue;
         }
@@ -144,7 +153,8 @@ export class ReleaseScheduler {
   private watch(appId: number, record: PublishRecord) {
     if (
       this.deps.observe &&
-      record.deployment &&
+      (record.deployment ||
+        (record.status === "locating" && this.deps.locate)) &&
       record.submittedAt !== undefined
     )
       this.watching.set(appId, {
@@ -163,12 +173,26 @@ export class ReleaseScheduler {
           !record ||
           record.id !== item.id ||
           record.submittedAt === undefined ||
-          !["submitted", "building"].includes(record.status)
+          !["submitted", "building", "locating"].includes(record.status)
         ) {
           this.watching.delete(appId);
           continue;
         }
         const age = this.deps.now() - record.submittedAt;
+        if (
+          record.status === "locating" &&
+          this.deps.locate &&
+          age >= 0 &&
+          age < 60 * minute
+        ) {
+          const deployment = await this.deps.locate(appId, record);
+          if (
+            this.watching.get(appId) === item &&
+            this.read(appId)?.id === item.id
+          )
+            this.save(appId, { ...record, deployment, status: "submitted" });
+          continue;
+        }
         const state =
           age < 0 || age >= 60 * minute
             ? "uncertain"
@@ -374,6 +398,7 @@ export class ReleaseScheduler {
           if (!current()) continue;
           if (digest(target) !== record.binding || !timely()) unavailable();
           record.status = "sending";
+          record.submittedAt = this.deps.now();
           this.save(appId, record);
           writeFileSync(this.receipt(target), record.id, {
             mode: 0o600,
@@ -381,7 +406,7 @@ export class ReleaseScheduler {
             flush: true,
           });
           attempted = true;
-          const deployment = await this.deps.send(target);
+          const deployment = await this.deps.send(target, record.id);
           record.status = "submitted";
           if (deployment) {
             record.deployment = deployment;
@@ -389,7 +414,10 @@ export class ReleaseScheduler {
             this.watch(appId, record);
           }
         } catch {
-          record.status = attempted ? "uncertain" : "held";
+          if (attempted && this.deps.locate && this.deps.observe) {
+            record.status = "locating";
+            this.watch(appId, record);
+          } else record.status = attempted ? "uncertain" : "held";
         } finally {
           if (current()) {
             this.jobs.delete(appId);

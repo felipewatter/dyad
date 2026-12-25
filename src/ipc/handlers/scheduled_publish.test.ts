@@ -3,6 +3,7 @@ import {
   inspectCandidate,
   sendRelease,
   observeRelease,
+  locateRelease,
 } from "./scheduled_publish";
 vi.mock("electron", () => ({}));
 vi.mock("../../db", () => ({
@@ -103,11 +104,12 @@ it("only sends an approved exact commit to the same team and project", async () 
   const http = simulate();
   const candidate = await inspectCandidate(1);
   expect(http.mock.calls.every((c) => c[1].method === "GET")).toBe(true);
-  await sendRelease(candidate);
+  await sendRelease(candidate, "release-id");
   const [url, init] = http.mock.calls.at(-1)!;
   expect(url).toBe("https://host.invalid/v13/deployments?teamId=team");
   expect(JSON.parse(String(init.body))).toMatchObject({
     project: "proj",
+    meta: { dyadReleaseId: "release-id" },
     target: "production",
     gitSource: { ref: sha, sha, repoId: 1 },
   });
@@ -173,4 +175,34 @@ it("does not attribute another project's build", async () => {
     },
   });
   await expect(observeRelease(1, submitted)).rejects.toThrow();
+});
+const found = {
+  uid: "new",
+  target: "production",
+  projectId: "proj",
+  meta: { dyadReleaseId: submitted.id, githubCommitSha: sha },
+};
+it("matches the job id even if another deployment exists for the same SHA", async () => {
+  const http = simulate({
+    "/v7/deployments": {
+      deployments: [
+        { ...found, uid: "other", meta: { githubCommitSha: sha } },
+        found,
+      ],
+    },
+  });
+  expect(await locateRelease(1, submitted)).toBe("new");
+  expect(http.mock.calls[0][1].method).toBe("GET");
+});
+it.each(
+  [
+    [found, found],
+    [{ ...found, projectId: "wrong" }],
+    [{ ...found, target: "preview" }],
+    [{ ...found, meta: { ...found.meta, githubCommitSha: "b".repeat(40) } }],
+    [],
+  ].map((deployments) => ({ deployments })),
+)("holds an ambiguous or unmatched read", async ({ deployments }) => {
+  simulate({ "/v7/deployments": { deployments } });
+  await expect(locateRelease(1, submitted)).rejects.toThrow();
 });

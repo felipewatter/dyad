@@ -51,7 +51,7 @@ it("deduplicates ticks, attempts and targets", async () => {
   ).rejects.toThrow();
   now = 1000;
   await Promise.all([q.tick(), q.tick()]);
-  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target, expect.any(String));
   expect(await status()).toBe("submitted");
   await expect(
     new ReleaseScheduler(deps).handle({
@@ -131,7 +131,7 @@ it("uses a new approval and sends only the replacement version", async () => {
   deps.inspect.mockResolvedValueOnce(next);
   now = 2000;
   await q.tick();
-  expect(deps.send).toHaveBeenCalledExactlyOnceWith(next);
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(next, updated?.id);
 });
 it("keeps the previous future approval after rejection or a changed destination", async () => {
   const old = (await arm())!;
@@ -141,7 +141,7 @@ it("keeps the previous future approval after rejection or a changed destination"
   expect(await replace(old.id)).toEqual(old);
   now = 1000;
   await q.tick();
-  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target, expect.any(String));
 });
 it("holds a release that falls due during an abandoned review", async () => {
   const old = (await arm())!;
@@ -182,7 +182,7 @@ it("requires fresh approval for the original candidate after restart", async () 
   expect(deps.approve).toHaveBeenCalledTimes(3);
   now = 2000;
   await q.tick();
-  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target, expect.any(String));
 });
 it("holds the selected version without submitting it", async () => {
   const job = (await arm())!;
@@ -209,7 +209,7 @@ it("resumes one exact approved release after multiple restarts", async () => {
   now = 1500;
   await new ReleaseScheduler(persistent).tick();
   await new ReleaseScheduler(persistent).tick();
-  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target, expect.any(String));
 });
 it.each(["time", "project", "locked", "expired", "moved", "cancel", "hold"])(
   "blocks a restarted job after %s",
@@ -284,4 +284,35 @@ it("limits monitoring to an hour", async () => {
   await q.tick();
   expect(await status()).toBe("uncertain");
   expect(observe).not.toHaveBeenCalled();
+});
+it("recovers a lost response after restart via reads only", async () => {
+  const send = vi.fn(async () => {
+    throw Error("timeout");
+  });
+  const locate = vi
+    .fn()
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce("recovered");
+  const observe = vi.fn().mockResolvedValue("ready");
+  const config = { ...deps, send, observe, locate };
+  q = new ReleaseScheduler(config);
+  const job = await arm();
+  now = 1000;
+  await q.tick();
+  expect(await status()).toBe("locating");
+  q = new ReleaseScheduler(config);
+  now += 30000;
+  await q.tick();
+  expect(await status()).toBe("locating");
+  now += 60000;
+  await q.tick();
+  expect(await status()).toBe("submitted");
+  now += 30000;
+  await q.tick();
+  expect(await status()).toBe("ready");
+  expect(send).toHaveBeenCalledExactlyOnceWith(target, job!.id);
+  expect(observe).toHaveBeenCalledWith(
+    1,
+    expect.objectContaining({ deployment: "recovered" }),
+  );
 });

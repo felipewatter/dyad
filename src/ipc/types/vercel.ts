@@ -211,6 +211,7 @@ export const publishRecord = z.object({
     "held",
     "cancelled",
     "submitted",
+    "locating",
     "building",
     "ready",
     "failed",

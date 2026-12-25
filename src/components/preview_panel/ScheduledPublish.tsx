@@ -7,6 +7,7 @@ const labels = {
   queued: "Approved and scheduled",
   checking: "Rechecking the approved version",
   sending: "Contacting Vercel",
+  locating: "Confirmation delayed. Checking Vercel without resubmitting.",
   submitted: "Submitted. Waiting for the build result.",
   building: "Build in progress",
   ready: "Production build ready",
@@ -31,6 +32,7 @@ export function ScheduledPublish({
     !!job && ["queued", "checking", "sending"].includes(job.status);
   const polling =
     active ||
+    job?.status === "locating" ||
     Boolean(job?.deployment && ["submitted", "building"].includes(job.status));
   useEffect(() => {
     if (busy) return;

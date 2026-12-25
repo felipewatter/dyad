@@ -204,7 +204,7 @@ export async function inspectCandidate(appId: number): Promise<Candidate> {
     repoId,
   };
 }
-export async function sendRelease(t: Candidate) {
+export async function sendRelease(t: Candidate, id: string) {
   const response = await api(
     scoped("/v13/deployments", t.team),
     readSettings().vercelAccessToken?.value,
@@ -212,6 +212,7 @@ export async function sendRelease(t: Candidate) {
       name: t.name,
       project: t.project,
       target: "production",
+      meta: { dyadReleaseId: id },
       gitSource: { type: "github", repoId: t.repoId, ref: t.sha, sha: t.sha },
     },
   );
@@ -223,6 +224,55 @@ export async function sendRelease(t: Candidate) {
       meta: z.object({ githubCommitSha: z.literal(t.sha) }),
     })
     .parse(response).id;
+}
+// A lost submission response may still correspond to a real build. Match the
+// random job ID as well as the exact source, project and production target.
+// Never infer ownership from the latest build or from a commit alone.
+export async function locateRelease(
+  appId: number,
+  record: Readonly<PublishRecord>,
+) {
+  const row = await db.query.apps.findFirst({ where: eq(apps.id, appId) });
+  if (!row?.vercelProjectId || row.vercelProjectId !== record.projectId) stop();
+  const query = new URLSearchParams({
+    projectId: row.vercelProjectId,
+    target: "production",
+    limit: "100",
+    "meta-dyadReleaseId": record.id,
+  });
+  const result = await api(
+    scoped("/v7/deployments?" + query, row.vercelTeamId ?? null),
+    readSettings().vercelAccessToken?.value,
+  );
+  const list = z
+    .object({
+      deployments: z.array(
+        z.object({
+          uid: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/),
+          projectId: z.string().optional(),
+          target: z.string().nullable(),
+          meta: z
+            .object({
+              githubCommitSha: z.string().optional(),
+              dyadReleaseId: z.string().optional(),
+            })
+            .optional(),
+        }),
+      ),
+    })
+    .parse(result);
+  const matches = list.deployments.filter(
+    (d) => d.meta?.dyadReleaseId === record.id,
+  );
+  const [match] = matches;
+  if (
+    matches.length !== 1 ||
+    (match.projectId !== undefined && match.projectId !== record.projectId) ||
+    match.target !== "production" ||
+    match.meta?.githubCommitSha !== record.sha
+  )
+    stop();
+  return match.uid;
 }
 export async function observeRelease(
   appId: number,
@@ -288,6 +338,7 @@ export function startScheduledPublish() {
       inspect: inspectCandidate,
       send: sendRelease,
       observe: observeRelease,
+      locate: locateRelease,
       protect: (value) => {
         if (!protectedStorage()) stop();
         return safeStorage.encryptString(value);
