@@ -9,6 +9,7 @@ import {
   rm,
   readdir,
   symlink,
+  rename,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -165,4 +166,35 @@ it("routes native backup and restore choices through separate confirmations", as
   showOpenDialog.mockResolvedValueOnce({ filePaths: [path] });
   await offlineRecovery(user, dialog);
   expect(await readdir(dest)).toHaveLength(2);
+});
+
+it("recovers a moved relative project from the chosen location without rewriting the live registration", async () => {
+  const moved = join(root, "moved");
+  await rename(one, moved);
+  const locate = vi.fn(async () => moved);
+  const archive = await createWorkspace(user, dest, yes, yes, locate);
+  expect(locate).toHaveBeenCalledExactlyOnceWith(1, one);
+  await rm(moved, { recursive: true });
+  const restored = await restoreWorkspace(archive!, dest, yes);
+  expect(await readFile(join(restored!, "app-1", "alunos.ts"), "utf8")).toBe(
+    "uncommitted",
+  );
+  const live = new Database(join(user, "sqlite.db"), { readonly: true });
+  try {
+    expect(live.prepare("select path from apps where id=1").pluck().get()).toBe(
+      "escola",
+    );
+  } finally {
+    live.close();
+  }
+});
+it("stops on cancelled relocation or a duplicate source before writing anything", async () => {
+  await rm(one, { recursive: true });
+  expect(
+    await createWorkspace(user, dest, yes, yes, async () => undefined),
+  ).toBeNull();
+  await expect(
+    createWorkspace(user, dest, yes, yes, async () => two),
+  ).rejects.toThrow();
+  expect(await readdir(dest)).toEqual([]);
 });

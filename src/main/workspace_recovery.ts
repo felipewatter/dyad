@@ -51,6 +51,7 @@ export async function createWorkspace(
   parent: string,
   approve: (paths: string[]) => Promise<boolean>,
   review: Review,
+  locate?: (id: number, missing: string) => Promise<string | undefined>,
 ) {
   const dbPath = join(userData, "sqlite.db"),
     prefs = join(userData, "user-settings.json");
@@ -67,13 +68,27 @@ export async function createWorkspace(
       const apps = inspect(db);
       const projects = new Map<string, string>();
       for (const app of apps) {
-        const path = resolve(base, app.path);
+        let path = resolve(base, app.path);
+        if (locate) {
+          try {
+            await lstat(path);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            const replacement = await locate(app.id, path);
+            if (!replacement) return null;
+            if (!isAbsolute(replacement))
+              throw Error("Expected an absolute path");
+            path = resolve(replacement);
+          }
+        }
         if (
           path === parse(path).root ||
           path === homedir() ||
           path === base ||
           path === userData ||
-          (!isAbsolute(app.path) && relative(base, path).startsWith("..")) ||
+          (!isAbsolute(app.path) &&
+            relative(base, resolve(base, app.path)).startsWith("..")) ||
+          [...projects.values()].some((existing) => existing === path) ||
           (relative(path, userData).split(/[\\/]/)[0] !== ".." &&
             !isAbsolute(relative(path, userData)))
         )
@@ -202,6 +217,31 @@ export async function workspaceDialog(
               paths.join("\n"),
           ),
         review,
+        async (id, missing) => {
+          if (
+            !(await confirm(
+              "Locate the missing folder for project " + id + "?",
+              missing +
+                "\n\nSelect its new location only if you recognize this project. The new path is used for this copy only. Cancel stops the entire backup.",
+            ))
+          )
+            return;
+          const replacement = await pick(
+            "Select the relocated folder for project " + id,
+          );
+          if (
+            !replacement ||
+            !(await confirm(
+              "Use this folder for project " + id + "?",
+              missing +
+                "\n→ " +
+                replacement +
+                "\n\nCheck the project identity before continuing. The active profile stays unchanged.",
+            ))
+          )
+            return;
+          return replacement;
+        },
       );
   if (result)
     await dialog.showMessageBox({
