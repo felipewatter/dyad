@@ -6,9 +6,16 @@ import {
   importDisplay,
 } from "@/lib/display_preferences";
 import { DisplayTransfer } from "./DisplayTransfer";
-const { save } = vi.hoisted(() => ({ save: vi.fn() }));
+const { save, refresh } = vi.hoisted(() => ({
+  save: vi.fn(),
+  refresh: vi.fn().mockResolvedValue({}),
+}));
 vi.mock("@/hooks/useSettings", () => ({
-  useSettings: () => ({ settings: {}, updateSettings: save }),
+  useSettings: () => ({
+    settings: {},
+    updateSettings: save,
+    refreshSettings: refresh,
+  }),
 }));
 function file(contents: string) {
   return new File([contents], "settings.json", { type: "application/json" });
@@ -55,3 +62,42 @@ it("allows a dry run and discard before an explicit narrow update", async () => 
     view.unmount();
   }
 });
+it.each([true, false])(
+  "imports only selected fields and guards undo against later edits (changed %s)",
+  async (changed) => {
+    save.mockClear();
+    const data = displayPreferences({
+      zoomLevel: "125",
+      autoExpandPreviewPanel: false,
+    });
+    const view = render(<DisplayTransfer />);
+    try {
+      fireEvent.change(screen.getByLabelText("Review a local file"), {
+        target: { files: [file(await exportDisplay(data))] },
+      });
+      await screen.findByText("Apply incoming preferences");
+      for (const label of [
+        "Import Preview device",
+        "Import Expand preview",
+        "Import Show resource usage",
+      ])
+        fireEvent.click(screen.getByLabelText(label));
+      fireEvent.click(screen.getByText("Apply incoming preferences"));
+      const undo = await screen.findByText(/Undo last import/);
+      expect(save).toHaveBeenCalledWith({ zoomLevel: "125" });
+      refresh.mockResolvedValueOnce({ zoomLevel: changed ? "110" : "125" });
+      fireEvent.click(undo);
+      if (changed) {
+        await screen.findByText(/Undo skipped/);
+        expect(save).toHaveBeenCalledTimes(1);
+      } else {
+        await screen.findByText(/Previous display preferences restored/);
+        expect(save).toHaveBeenLastCalledWith({
+          zoomLevel: displayPreferences({}).zoomLevel,
+        });
+      }
+    } finally {
+      view.unmount();
+    }
+  },
+);
