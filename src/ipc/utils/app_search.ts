@@ -9,15 +9,32 @@ import type { AppSearchResult } from "@/lib/schemas";
 // whether the message continues past the snippet.
 const MATCHED_MESSAGE_RADIUS = 100;
 
+// Register once per connection, including connections replaced during tests.
+const searchClients = new WeakSet<typeof db.$client>();
+
 export async function searchApps(
   searchQuery: string,
 ): Promise<AppSearchResult[]> {
-  // Use parameterized query to prevent SQL injection
-  const pattern = `%${searchQuery.replace(/[\\%_]/g, "\\$&")}%`;
-  // SQLite has no default escape character, so the pattern's backslashes only
-  // take effect with an explicit ESCAPE clause.
+  const query = searchQuery.trim().toLowerCase();
+  if (!query) return [];
+
+  // SQLite lower() only handles ASCII. Keep ordinary ASCII searches native
+  // so they don't copy every message into JS. Use the dialog's case mapping
+  // for non-ASCII queries, including the position used by the snippet.
+  const unicode = /[^\x00-\x7f]/.test(query);
+  if (unicode && !searchClients.has(db.$client)) {
+    db.$client.function(
+      "dyad_lower",
+      { deterministic: true },
+      (text: string | null) => text?.toLowerCase() ?? null,
+    );
+    searchClients.add(db.$client);
+  }
+  const folded = (column: Column) =>
+    unicode ? sql`dyad_lower(${column})` : sql`lower(${column})`;
+  const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
   const matchesQuery = (column: Column) =>
-    sql`${column} like ${pattern} escape '\\'`;
+    sql`${unicode ? folded(column) : column} like ${pattern} escape '\\'`;
 
   // 1) Apps whose name matches
   const appNameMatches = await db
@@ -89,8 +106,8 @@ export async function searchApps(
       matchedChatTitle: chats.title,
       matchedChatMessage: sql<string>`substr(
         ${messages.content},
-        max(1, instr(lower(${messages.content}), lower(${searchQuery})) - ${MATCHED_MESSAGE_RADIUS}),
-        ${searchQuery.length + 2 * MATCHED_MESSAGE_RADIUS}
+        max(1, instr(${folded(messages.content)}, ${query}) - ${MATCHED_MESSAGE_RADIUS}),
+        ${Array.from(query).length + 2 * MATCHED_MESSAGE_RADIUS}
       )`,
     })
     .from(apps)

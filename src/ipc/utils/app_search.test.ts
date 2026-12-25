@@ -145,4 +145,31 @@ describe("searchApps", () => {
 
     expect(await searchApps("needle")).toEqual([]);
   });
+
+  it("matches pasted names using Unicode casing while preserving accents", async () => {
+    const id = seedApp("AÇÃO");
+    seedApp("Acao");
+    expect((await searchApps("  ação  ")).map((r) => r.id)).toEqual([id]);
+    expect((await searchApps(" acao ")).map((r) => r.name)).toEqual(["Acao"]);
+    expect(await searchApps("  ")).toEqual([]);
+  });
+
+  it("matches accented titles and returns a bounded original message snippet", async () => {
+    seedChat(seedApp("first"), "École");
+    seedMessage(
+      seedChat(seedApp("second"), null),
+      "x".repeat(1200) + "ÉCOLE_100%" + "z".repeat(1000),
+    );
+    const results = await searchApps(" école ");
+    expect(results).toHaveLength(2);
+    expect(results.find((r) => r.name === "first")?.matchedChatTitle).toBe(
+      "École",
+    );
+    const snippet = results.find(
+      (r) => r.name === "second",
+    )?.matchedChatMessage;
+    expect(snippet).toContain("ÉCOLE_100%");
+    expect(snippet!.length).toBeLessThanOrEqual(205);
+    expect(await searchApps("école_101%")).toEqual([]);
+  });
 });
