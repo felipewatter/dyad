@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { finished } from "node:stream/promises";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import {
@@ -49,7 +50,9 @@ it.each(["linux", "macos", "macos-intel", "windows"])(
       );
       writeFileSync(join(native, "sqlite.node"), "runtime bytes");
       writeFileSync(join(native, "private-value.env"), "private-value");
-      await asar.createPackage(source, join(resources, "app.asar"));
+      await finished(
+        await asar.createPackage(source, join(resources, "app.asar")),
+      );
       const artifact = {
         name: "sample.zip",
         sha256: "a".repeat(64),
@@ -158,7 +161,9 @@ it("resolves nested and hoisted runtime dependencies without leaking absent or d
     });
     pkg("node_modules/child", "child", "1.0.0");
     pkg("node_modules/shared", "shared", "1.1.0");
-    await asar.createPackage(source, join(resources, "app.asar"));
+    await finished(
+      await asar.createPackage(source, join(resources, "app.asar")),
+    );
     const result = inventory(
       resources,
       {
