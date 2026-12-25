@@ -4,7 +4,9 @@ const { app, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { DatabaseSync } = require("node:sqlite");
+const { createRequire } = require("node:module");
+const { drizzle } = require("drizzle-orm/better-sqlite3");
+const { migrate } = require("drizzle-orm/better-sqlite3/migrator");
 const assert = require("node:assert/strict");
 const [resources, root, phase] = process.argv.slice(-3);
 app.setPath("userData", root);
@@ -15,28 +17,47 @@ app
   .then(async () => {
     const fixture = path.join(root, "Prévia local");
     assert.equal(app.getPath("userData"), root);
-    const database = new DatabaseSync(path.join(root, "fixture.sqlite"), {
-      readOnly: phase === "reopen",
+    const archive = path.join(resources, "app.asar");
+    const packaged = createRequire(path.join(archive, "package.json"));
+    assert.ok(
+      packaged.resolve("better-sqlite3").startsWith(archive + path.sep),
+    );
+    const Database = packaged("better-sqlite3");
+    const database = new Database(path.join(root, "sqlite.db"), {
+      readonly: phase === "reopen",
+      fileMustExist: phase === "reopen",
     });
     try {
+      database.pragma("foreign_keys = ON");
       if (phase === "create") {
-        database.exec(
-          "CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
-        );
-        database
-          .prepare("INSERT INTO projects VALUES (1, ?)")
-          .run(path.basename(fixture));
+        migrate(drizzle(database), {
+          migrationsFolder: path.join(archive, "drizzle"),
+        });
+        database.transaction(() => {
+          database
+            .prepare("INSERT INTO apps(id, name, path) VALUES(1, ?, ?)")
+            .run("Local preview", fixture);
+          database
+            .prepare("INSERT INTO chats(id, app_id, title) VALUES(1, 1, ?)")
+            .run("Preview check");
+          database
+            .prepare(
+              "INSERT INTO messages(chat_id,role,content) VALUES(1,'user',?)",
+            )
+            .run("Saved fixture");
+        })();
       } else {
         assert.equal(phase, "reopen");
-        assert.equal(
-          database.prepare("PRAGMA quick_check").get().quick_check,
-          "ok",
-        );
-        assert.equal(
-          database.prepare("SELECT name FROM projects WHERE id=1").get().name,
-          path.basename(fixture),
-        );
       }
+      assert.equal(database.pragma("quick_check", { simple: true }), "ok");
+      assert.deepEqual(database.pragma("foreign_key_check"), []);
+      const row = database
+        .prepare(
+          "SELECT a.path, m.content FROM apps a JOIN chats c ON c.app_id=a.id JOIN messages m ON m.chat_id=c.id WHERE a.id=1",
+        )
+        .get();
+      assert.equal(row.path, fixture);
+      assert.equal(row.content, "Saved fixture");
     } finally {
       database.close();
     }
