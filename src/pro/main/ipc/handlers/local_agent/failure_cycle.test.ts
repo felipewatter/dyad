@@ -14,7 +14,7 @@ it("warns once after three alternating cycles across reads", () => {
         { type: "tool-result", toolName: "code_search", output: "result" },
         fail("run_build", "Build failed in " + i + "ms"),
       ]),
-    ).toBe(i === 2);
+    ).toBe(i === 2 ? "warn" : i > 2 ? "pause" : false);
   }
 });
 it("does not confuse different edits, successful work, unsupported tools or transient failures with a failure cycle", () => {
@@ -41,6 +41,25 @@ it("uses a new bounded history per turn and recognizes explicit error results", 
   };
   const observe = createFailureCycleMonitor();
   expect(observe([part, part])).toBe(false);
-  expect(observe([part])).toBe(true);
+  expect(observe([part])).toBe("warn");
   expect(createFailureCycleMonitor()([part])).toBe(false);
+});
+it("waits for the entire cycle after warning and ignores intervening reads", () => {
+  const monitor = createFailureCycleMonitor();
+  const cycle = [fail("run_tests"), fail("run_build")];
+  expect(monitor([...cycle, ...cycle, ...cycle])).toBe("warn");
+  expect(monitor([cycle[0]])).toBe(false);
+  expect(monitor([fail("read_file")])).toBe(false);
+  expect(monitor([cycle[1]])).toBe("pause");
+});
+it.each([
+  fail("run_build", "network timeout"),
+  fail("run_tests"),
+  { type: "tool-result", toolName: "write_file", output: "ok" },
+])("abandons escalation if the work changes", (different) => {
+  const monitor = createFailureCycleMonitor(),
+    step = fail("run_build");
+  expect(monitor([step, step, step])).toBe("warn");
+  expect(monitor([step, different])).toBe(false);
+  expect(monitor([step])).toBe(false);
 });

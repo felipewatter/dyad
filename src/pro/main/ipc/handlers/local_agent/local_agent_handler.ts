@@ -1469,6 +1469,7 @@ export async function handleLocalAgentStream(
     const maxTodoFollowUpLoops = 1;
     let todoFollowUpLoops = 0;
     const repeatedFailures = createFailureCycleMonitor();
+    let pausedForFailures = false;
     let hasInjectedPlanningQuestionnaireReflection = false;
     let currentMessageHistory = messageHistory;
     // These messages never enter the DB transcript used by compaction.
@@ -1607,6 +1608,7 @@ export async function handleLocalAgentStream(
             tools: allTools,
             stopWhen: [
               stepCountIs(maxToolCallSteps),
+              () => pausedForFailures,
               // Stop after the integration tool so the next stream is started
               // with a freshly built system prompt that includes the new
               // Supabase/Neon context. The frontend auto-triggers a hidden
@@ -1788,7 +1790,20 @@ export async function handleLocalAgentStream(
               return result;
             },
             onStepFinish: async (step) => {
-              if (repeatedFailures(step.content)) {
+              const cycle = repeatedFailures(step.content);
+              // Isolated workspaces and coordinated turns have their own
+              // completion barriers. Leave those paths advisory.
+              if (
+                cycle === "pause" &&
+                !workspace &&
+                !buildMode &&
+                !readOnly &&
+                !planModeOnly &&
+                !spawnedSubagentThreadIds.length
+              ) {
+                pausedForFailures = true;
+              }
+              if (cycle === "warn") {
                 warningMessages.push(cycleWarning);
                 pendingUserMessages.push([
                   {
@@ -2322,7 +2337,7 @@ export async function handleLocalAgentStream(
       // A successful blueprint write owns the end of this user turn. Do not
       // start Explorer synthesis or todo follow-up passes against an
       // unapproved blueprint.
-      if (shouldStopAfterAppBlueprintWrite(ctx)) {
+      if (pausedForFailures || shouldStopAfterAppBlueprintWrite(ctx)) {
         break;
       }
 
@@ -2483,6 +2498,19 @@ export async function handleLocalAgentStream(
       sendChunk(fullResponse);
     }
 
+    if (pausedForFailures) {
+      const notice =
+        "Paused because the same failures continued after a warning. Review the last error and send a new instruction to continue. Earlier edits may still be present.";
+      const xml =
+        '<dyad-output type="warning" message="Repeated tool failures">' +
+        notice +
+        "</dyad-output>";
+      postTurnXmlParts.push(xml);
+      fullResponse += "\n\n" + xml;
+      await updateResponseInDb(placeholderMessageId, fullResponse);
+      sendChunk(fullResponse);
+    }
+
     // Check if we hit the step limit and append a notice to the response
     if (totalStepsExecuted >= maxToolCallSteps) {
       hitStepLimit = true;
@@ -2498,7 +2526,7 @@ export async function handleLocalAgentStream(
     }
 
     // In read-only and plan mode, skip the deploy step (commit follows below)
-    if (!readOnly && !planModeOnly) {
+    if (!pausedForFailures && !readOnly && !planModeOnly) {
       // Deploy all Supabase functions if shared modules changed
       const deployResult = await deployAllFunctionsIfNeeded({
         ...ctx,
@@ -2631,6 +2659,7 @@ export async function handleLocalAgentStream(
     const reviewBarrierRequested =
       !buildMode &&
       workspaceChanged &&
+      !pausedForFailures &&
       !hitStepLimit &&
       isDyadProEnabled(settings) &&
       settings.enableAutoReview === true;
@@ -2648,9 +2677,13 @@ export async function handleLocalAgentStream(
       chatSummary: ctx.chatSummary,
       warningMessages:
         warningMessages.length > 0 ? [...new Set(warningMessages)] : undefined,
-      pausePromptQueue: hitStepLimit || reviewBarrierRequested || undefined,
+      pausePromptQueue:
+        pausedForFailures ||
+        hitStepLimit ||
+        reviewBarrierRequested ||
+        undefined,
       reviewBarrierRequested: reviewBarrierRequested || undefined,
-      suppressAutoReview: buildMode || undefined,
+      suppressAutoReview: pausedForFailures || buildMode || undefined,
     } satisfies ChatResponseEnd);
 
     return true; // Success

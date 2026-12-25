@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { stripDynamic } from "./tools/test_failure_signature";
 
-// Advisory only. Never treat a period of silence, exploratory reads, a
+// Never treat a period of silence, exploratory reads, a
 // provider retry or an unrecognized tool as evidence of a failed edit loop.
 const observed = new Set([
   "run_build",
@@ -19,8 +19,11 @@ export const cycleWarning =
 export function createFailureCycleMonitor() {
   const recent: string[] = [];
   let warned = false;
+  let expected: string[] = [];
+  let afterWarning = 0;
   return (content: unknown) => {
-    if (warned || !Array.isArray(content)) return false;
+    if (!Array.isArray(content)) return false;
+    let pause = false;
     for (const part of content) {
       if (!part || (part.type !== "tool-error" && part.type !== "tool-result"))
         continue;
@@ -42,6 +45,8 @@ export function createFailureCycleMonitor() {
         )
       ) {
         recent.length = 0;
+        expected = [];
+        pause = false;
         continue;
       }
       let args: string;
@@ -49,10 +54,14 @@ export function createFailureCycleMonitor() {
         args = JSON.stringify(part.input ?? null);
         if (!args || args.length > 8192) {
           recent.length = 0;
+          expected = [];
+          pause = false;
           continue;
         }
       } catch {
         recent.length = 0;
+        expected = [];
+        pause = false;
         continue;
       }
       const signature = createHash("sha256")
@@ -62,9 +71,20 @@ export function createFailureCycleMonitor() {
         .update("\0")
         .update(stripDynamic(message.slice(0, 4096)))
         .digest("hex");
+      if (warned) {
+        if (
+          !expected.length ||
+          expected[afterWarning % expected.length] !== signature
+        ) {
+          expected = [];
+          pause = false;
+        } else if (++afterWarning >= expected.length) pause = true;
+        continue;
+      }
       recent.push(signature);
       if (recent.length > 9) recent.shift();
     }
+    if (warned) return pause ? "pause" : false;
     for (const period of [1, 2, 3]) {
       const tail = recent.slice(-3 * period);
       if (
@@ -72,7 +92,8 @@ export function createFailureCycleMonitor() {
         tail.every((item, i) => item === tail[i % period])
       ) {
         warned = true;
-        return true;
+        expected = tail.slice(0, period);
+        return "warn";
       }
     }
     return false;

@@ -2300,43 +2300,57 @@ describe("handleLocalAgentStream", () => {
       ).toMatchObject({ updatedFiles: false });
     });
 
-    it("surfaces one generic warning for a repeated tool failure cycle", async () => {
-      const { event, getMessagesByChannel } = createFakeEvent();
-      mockSettings = buildTestSettings({ enableDyadPro: true });
-      mockChatData = buildTestChat();
-      mockStreamTextImpl = (options) => ({
-        ...createFakeStream([]),
-        fullStream: (async function* () {
-          for (let i = 0; i < 4; i++) {
-            await options.onStepFinish({
-              usage: { totalTokens: 1 },
-              toolCalls: [],
-              response: { modelId: "test" },
-              content: [
-                {
-                  type: "tool-error",
-                  toolName: "run_build",
-                  input: {},
-                  error: "private fixture",
-                },
-              ],
-            });
-          }
-          yield { type: "text-delta", text: "Stopped" };
-        })(),
-      });
-      await handleLocalAgentStream(
-        event,
-        { chatId: 1, prompt: "test" },
-        new AbortController(),
-        { placeholderMessageId: 10, systemPrompt: "Test", dyadRequestId },
-      );
-      const end = getMessagesByChannel("chat:response:end")[0].args[0];
-      expect(end).toMatchObject({
-        warningMessages: [expect.stringContaining("same tool failures")],
-      });
-      expect(JSON.stringify(end)).not.toContain("private fixture");
-    });
+    it.each([3, 4])(
+      "warns once and pauses only after a further repeated failure (%i steps)",
+      async (steps) => {
+        const { event, getMessagesByChannel } = createFakeEvent();
+        mockSettings = buildTestSettings({ enableDyadPro: true });
+        mockChatData = buildTestChat();
+        mockStreamTextImpl = (options) => ({
+          ...createFakeStream([]),
+          fullStream: (async function* () {
+            for (let i = 0; i < steps; i++) {
+              await options.onStepFinish({
+                usage: { totalTokens: 1 },
+                toolCalls: [],
+                response: { modelId: "test" },
+                content: [
+                  {
+                    type: "tool-error",
+                    toolName: "run_build",
+                    input: {},
+                    error: "private fixture",
+                  },
+                ],
+              });
+            }
+            expect(
+              options.stopWhen.some(
+                (rule: unknown) =>
+                  typeof rule === "function" && rule() === true,
+              ),
+            ).toBe(steps === 4);
+            yield { type: "text-delta", text: "Stopped" };
+          })(),
+        });
+        await handleLocalAgentStream(
+          event,
+          { chatId: 1, prompt: "test" },
+          new AbortController(),
+          { placeholderMessageId: 10, systemPrompt: "Test", dyadRequestId },
+        );
+        const end = getMessagesByChannel("chat:response:end")[0].args[0];
+        expect(end).toMatchObject({
+          warningMessages: [expect.stringContaining("same tool failures")],
+        });
+        expect(end).toMatchObject({
+          pausePromptQueue: steps === 4 ? true : undefined,
+        });
+        if (steps === 4)
+          expect(end).toMatchObject({ suppressAutoReview: true });
+        expect(JSON.stringify(end)).not.toContain("private fixture");
+      },
+    );
 
     it("includes warning messages in the error payload when a tool fails after warning", async () => {
       const { event, getMessagesByChannel } = createFakeEvent();
