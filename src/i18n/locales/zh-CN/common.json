@@ -1,5 +1,8 @@
 {
   "portfolio": {
+    "freshness": "检查时间",
+    "recentChecks": "全部在24小时内",
+    "unchecked": "未检查或部分检查",
     "localHead": "本地提交",
     "uncommitted": "本地更改",
     "sameCommit": "相同提交",

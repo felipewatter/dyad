@@ -1,5 +1,8 @@
 {
   "portfolio": {
+    "freshness": "확인 시점",
+    "recentChecks": "모두 24시간 이내",
+    "unchecked": "확인 누락",
     "localHead": "로컬 커밋",
     "uncommitted": "로컬 변경 사항",
     "sameCommit": "같은 커밋",

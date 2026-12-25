@@ -189,3 +189,26 @@ it.each([
       expect(screen.queryByText(/sameCommit/)).toBeNull();
   },
 );
+
+it("filters stale linked observations without fetching or carrying results to a new target", () => {
+  const key = "dyad:portfolio:v1:2:Vercel";
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      identity: JSON.stringify(["shop2", "team_B"]),
+      values: [{ at: Date.now() - 86400001, status: "production" }],
+    }),
+  );
+  render(<Portfolio close={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("freshness"), {
+    target: { value: "stale" },
+  });
+  expect(screen.queryByText("Alpha")).toBeNull();
+  screen.getByText("Beta");
+  expect(production).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("freshness"), {
+    target: { value: "unchecked" },
+  });
+  expect(screen.queryByText("Beta")).toBeNull();
+  screen.getByText("Alpha");
+});

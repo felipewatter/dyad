@@ -1,5 +1,8 @@
 {
   "portfolio": {
+    "freshness": "Check age",
+    "recentChecks": "All checks under 24h",
+    "unchecked": "No or partial checks",
     "localHead": "Local commit",
     "uncommitted": "Local changes",
     "sameCommit": "Same commit",

@@ -1,5 +1,8 @@
 {
   "portfolio": {
+    "freshness": "Kontrol yaşı",
+    "recentChecks": "Tümü son 24 saat",
+    "unchecked": "Eksik kontrol",
     "localHead": "Yerel sürüm",
     "uncommitted": "Yerel değişiklikler",
     "sameCommit": "Aynı sürüm",

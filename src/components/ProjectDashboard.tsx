@@ -46,6 +46,18 @@ export function Portfolio({ close }: { close: () => void }) {
   const [query, setQuery] = useState("");
   const [collection, setCollection] = useState("");
   const [provider, setProvider] = useState("");
+  const [freshness, setFreshness] = useState("");
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!freshness) return;
+    const update = () => tick((n) => n + 1);
+    const timer = window.setInterval(update, 60000);
+    window.addEventListener("storage", update);
+    return () => {
+      window.removeEventListener("storage", update);
+      clearInterval(timer);
+    };
+  }, [freshness]);
   const [favorites, setFavorites] = useState(false);
   const jobs = useRef<Jobs>(new Map());
   const batch = useRef<AbortController | null>(null);
@@ -75,11 +87,13 @@ export function Portfolio({ close }: { close: () => void }) {
       if (batch.current === controller) {
         batch.current = null;
         setProgress("");
+        tick((n) => n + 1);
       }
     }
   }
   const visible = apps.filter(
     (a) =>
+      (!freshness || portfolioFreshness(a) === freshness) &&
       (!favorites || a.isFavorite) &&
       (!collection || String(a.collectionId) === collection) &&
       (!provider ||
@@ -128,6 +142,21 @@ export function Portfolio({ close }: { close: () => void }) {
           {["GitHub", "GitLab", "Vercel"].map((p) => (
             <option key={p}>{p}</option>
           ))}
+        </select>
+        <select
+          aria-label={t("freshness")}
+          disabled={!!progress}
+          value={freshness}
+          onChange={(e) => setFreshness(e.target.value)}
+        >
+          <option value="">{t("freshness")}</option>
+          {(["recentChecks", "stale", "unknown", "unchecked"] as const).map(
+            (k) => (
+              <option key={k} value={k}>
+                {t(k)}
+              </option>
+            ),
+          )}
         </select>
         <label>
           <input
@@ -248,6 +277,28 @@ function historyFor(key: string, identity: string): Entry[] {
   }
 }
 
+function portfolioFreshness(a: ListedApp) {
+  const latest: Entry[] = [];
+  const add = (provider: string, identity: unknown[]) => {
+    const item = historyFor(
+      "dyad:portfolio:v1:" + a.id + ":" + provider,
+      JSON.stringify(identity),
+    )[0];
+    if (item) latest.push(item);
+    return !!item;
+  };
+  const git = !!a.githubRepo && !!a.githubOrg;
+  const production = !!a.vercelProjectId;
+  if (!git && !production) return "unchecked";
+  const missingGit =
+    git &&
+    !add("GitHub", [a.githubOrg, a.githubRepo, a.githubBranch || "main"]);
+  const missingProd =
+    production && !add("Vercel", [a.vercelProjectId, a.vercelTeamId]);
+  if (latest.some((item) => item.status === "unknown")) return "unknown";
+  if (latest.some((item) => Date.now() - item.at >= 86400000)) return "stale";
+  return missingGit || missingProd ? "unchecked" : "recentChecks";
+}
 function Provider({
   jobs,
   batchActive,

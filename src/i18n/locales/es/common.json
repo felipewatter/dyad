@@ -1,5 +1,8 @@
 {
   "portfolio": {
+    "freshness": "Antigüedad",
+    "recentChecks": "Todas hace menos de 24h",
+    "unchecked": "Sin comprobar o parcial",
     "localHead": "Commit local",
     "uncommitted": "Cambios locales",
     "sameCommit": "Mismo commit",

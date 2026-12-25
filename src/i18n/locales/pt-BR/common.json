@@ -1,5 +1,8 @@
 {
   "portfolio": {
+    "freshness": "Idade da verificação",
+    "recentChecks": "Todas há menos de 24h",
+    "unchecked": "Sem verificação ou parcial",
     "localHead": "Versão local",
     "uncommitted": "Alterações locais",
     "sameCommit": "Mesma versão registrada",
