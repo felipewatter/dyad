@@ -23,3 +23,9 @@ current release matrix. It does not resolve bundled JavaScript internals,
 full dependency graphs, system libraries or executables outside resources.
 Missing fields are unknown. Inspect the original scoped licenses and notices
 before redistribution. This inventory makes no advisory or safety assessment.
+
+The dependency list links the app to Electron and maps declared runtime
+and optional npm dependencies to manifests found in the packaged archive.
+Nested installations take precedence over hoisted copies. A missing link
+does not establish that code is absent. Bundled modules, peer resolution,
+system libraries and native loader relationships still require review.

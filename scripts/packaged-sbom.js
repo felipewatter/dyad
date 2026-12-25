@@ -46,6 +46,7 @@ function inventory(resources, provenance, electronVersion) {
       properties: [property("version-source", "build dependency")],
     },
   ];
+  const packages = new Map();
   const files = asar
     .listPackage(archive)
     .map((p) => p.replaceAll("\\", "/").replace(/^\//, ""))
@@ -71,7 +72,8 @@ function inventory(resources, provenance, electronVersion) {
       properties: [
         property(
           "relationship",
-          Object.hasOwn(root.dependencies ?? {}, name)
+          file === "node_modules/" + name + "/package.json" &&
+            Object.hasOwn(root.dependencies ?? {}, name)
             ? "declared runtime dependency"
             : "packaged dependency",
         ),
@@ -91,6 +93,10 @@ function inventory(resources, provenance, electronVersion) {
     )
       component.licenses = [{ license: { name: pkg.license } }];
     components.push(component);
+    packages.set(file.slice(0, -"/package.json".length), {
+      pkg,
+      ref: component["bom-ref"],
+    });
   }
   // Only include native runtime files, without recursive host paths, symlinks,
   // arbitrary config files, URL metadata or command-line arguments.
@@ -115,6 +121,36 @@ function inventory(resources, provenance, electronVersion) {
     }
   }
   walk(resources);
+  // Resolve only dependencies present in the archive. Search from the
+  // declaring package outward so a nested copy wins over a hoisted copy.
+  function edges(directory, ref, pkg) {
+    const refs = new Set();
+    if (ref === "dyad") refs.add("electron");
+    const names = new Set([
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.optionalDependencies ?? {}),
+    ]);
+    for (const name of names) {
+      if (!/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(name)) continue;
+      let parent = directory;
+      while (true) {
+        const target = packages.get(
+          (parent ? parent + "/" : "") + "node_modules/" + name,
+        );
+        if (target) {
+          if (target.ref !== ref) refs.add(target.ref);
+          break;
+        }
+        if (!parent) break;
+        const separator = parent.lastIndexOf("/node_modules/");
+        parent = separator < 0 ? "" : parent.slice(0, separator);
+      }
+    }
+    return { ref, dependsOn: [...refs].sort() };
+  }
+  const dependencies = [edges("", "dyad", root)];
+  for (const [directory, { ref, pkg }] of packages)
+    dependencies.push(edges(directory, ref, pkg));
   return {
     bomFormat: "CycloneDX",
     specVersion: "1.6",
@@ -140,6 +176,7 @@ function inventory(resources, provenance, electronVersion) {
       ],
     },
     components,
+    dependencies,
   };
 }
 

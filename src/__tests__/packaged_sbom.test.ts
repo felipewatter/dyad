@@ -14,7 +14,7 @@ import { expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 const asar = require("@electron/asar");
-const { writeInventory } = require("../../scripts/packaged-sbom.js");
+const { writeInventory, inventory } = require("../../scripts/packaged-sbom.js");
 const {
   verifyReleaseAssetProvenance,
 } = require("../../scripts/verify-release-assets.js");
@@ -120,3 +120,70 @@ it.each(["linux", "macos", "macos-intel", "windows"])(
     }
   },
 );
+
+it("resolves nested and hoisted runtime dependencies without leaking absent or dev-only names", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dyad-graph-"));
+  try {
+    const source = join(dir, "staging"),
+      resources = join(dir, "resources");
+    mkdirSync(resources);
+    function pkg(
+      folder: string,
+      name: string,
+      version: string,
+      extra: Record<string, unknown> = {},
+    ) {
+      const where = join(source, folder);
+      mkdirSync(where, { recursive: true });
+      writeFileSync(
+        join(where, "package.json"),
+        JSON.stringify({ name, version, ...extra }),
+      );
+    }
+    pkg("", "dyad", "1.0.0", {
+      dependencies: { "@scope/parent": "1", child: "1" },
+      devDependencies: { "no-dev": "3" },
+    });
+    pkg("node_modules/@scope/parent", "@scope/parent", "1.0.0", {
+      dependencies: { child: "2" },
+      optionalDependencies: { absent: "1", shared: "1" },
+    });
+    pkg("node_modules/@scope/parent/node_modules/child", "child", "2.0.0", {
+      dependencies: { shared: "1" },
+    });
+    pkg("node_modules/child", "child", "1.0.0");
+    pkg("node_modules/shared", "shared", "1.1.0");
+    await asar.createPackage(source, join(resources, "app.asar"));
+    const result = inventory(
+      resources,
+      {
+        release: { version: "1.0.0", platform: "linux" },
+        source: { commit: "e".repeat(40) },
+        artifacts: [],
+      },
+      "45.3.2",
+    );
+    const ref = (name: string, version: string) =>
+      result.components.find(
+        (c: { name: string; version: string }) =>
+          c.name === name && c.version === version,
+      )["bom-ref"];
+    const graph = new Map(
+      result.dependencies.map((edge: { ref: string; dependsOn: string[] }) => [
+        edge.ref,
+        edge.dependsOn,
+      ]),
+    );
+    const parent = ref("@scope/parent", "1.0.0"),
+      nested = ref("child", "2.0.0"),
+      shared = ref("shared", "1.1.0");
+    expect(graph.get("dyad")).toEqual(
+      ["electron", parent, ref("child", "1.0.0")].sort(),
+    );
+    expect(graph.get(parent)).toEqual([nested, shared].sort());
+    expect(graph.get(nested)).toEqual([shared]);
+    expect(JSON.stringify(result)).not.toMatch(/no-dev|absent/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
