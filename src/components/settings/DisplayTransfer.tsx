@@ -251,15 +251,25 @@ export function DisplayTransfer() {
 export function SourceTransfer() {
   const { apps } = useLoadApps();
   const [id, setId] = useState("");
+  const [others, setOthers] = useState<number[]>([]);
+  const [password, setPassword] = useState("");
+  const [protect, setProtect] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const valid = !protect || password.length >= 12;
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState("");
   async function transfer(restore: boolean) {
     setPending(true);
     setStatus("");
     try {
-      const done = await ipc.settings.transferProject(
-        restore ? { restore: true } : { appId: Number(id) },
-      );
+      const done = await ipc.settings.transferProject({
+        ...(restore
+          ? { restore: true as const }
+          : others.length
+            ? { appIds: [Number(id), ...others] }
+            : { appId: Number(id) }),
+        ...(protect ? { password } : {}),
+      });
       setStatus(
         done
           ? "Transfer complete. The active project is unchanged."
@@ -270,6 +280,8 @@ export function SourceTransfer() {
         "Transfer stopped. Check the backup, permissions, free space and project activity.",
       );
     } finally {
+      setPassword("");
+      setConfirm("");
       setPending(false);
     }
   }
@@ -278,12 +290,18 @@ export function SourceTransfer() {
       <p>
         Source files only. Excludes Git history, common credentials, local
         databases, dependencies and build output. Check for secrets in your code
-        before exporting. Copies are unencrypted. Restore creates a new folder
-        without running the project.
+        before exporting. Copies are unencrypted unless password protection is
+        selected. Restore creates a new folder without running the project.
       </p>
       <label>
         Project to export{" "}
-        <select value={id} onChange={(e) => setId(e.target.value)}>
+        <select
+          value={id}
+          onChange={(e) => {
+            setId(e.target.value);
+            setOthers([]);
+          }}
+        >
           <option value="">Select a project</option>
           {apps.map((a) => (
             <option key={a.id} value={a.id}>
@@ -292,14 +310,88 @@ export function SourceTransfer() {
           ))}
         </select>
       </label>
+      {id && apps.length > 1 && (
+        <details>
+          <summary>Include more projects (up to 20 total)</summary>
+          {apps
+            .filter((a) => String(a.id) !== id)
+            .map((a) => (
+              <label key={a.id} className="block">
+                <input
+                  type="checkbox"
+                  checked={others.includes(a.id)}
+                  disabled={others.length >= 19 && !others.includes(a.id)}
+                  onChange={(e) =>
+                    setOthers(
+                      e.target.checked
+                        ? [...others, a.id]
+                        : others.filter((n) => n !== a.id),
+                    )
+                  }
+                />
+                {a.name}
+              </label>
+            ))}
+        </details>
+      )}
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={protect}
+          onChange={(e) => {
+            setProtect(e.target.checked);
+            setPassword("");
+            setConfirm("");
+          }}
+        />{" "}
+        Password protection for export or restore
+      </label>
+      {protect && (
+        <>
+          <p>
+            Use at least 12 characters. Lost passwords cannot be recovered.
+            Restored files are ordinary unencrypted files.
+          </p>
+          <label>
+            Password
+            <input
+              type="password"
+              autoComplete="new-password"
+              maxLength={256}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <label>
+            Repeat for export only
+            <input
+              type="password"
+              autoComplete="new-password"
+              maxLength={256}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          </label>
+        </>
+      )}
       <Button
         size="sm"
-        disabled={!apps.some((a) => String(a.id) === id)}
+        disabled={
+          !valid ||
+          (protect && password !== confirm) ||
+          others.some((n) => !apps.some((a) => a.id === n)) ||
+          !apps.some((a) => String(a.id) === id)
+        }
         onClick={() => void transfer(false)}
       >
         Review source export
       </Button>
-      <Button size="sm" variant="outline" onClick={() => void transfer(true)}>
+      <Button
+        size="sm"
+        disabled={!valid}
+        variant="outline"
+        onClick={() => void transfer(true)}
+      >
         Restore source as a copy
       </Button>
       <p role="status">{pending ? "Verifying project files…" : status}</p>

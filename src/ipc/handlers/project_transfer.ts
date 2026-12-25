@@ -18,7 +18,9 @@ async function choose(title: string) {
   return result.canceled ? undefined : result.filePaths[0];
 }
 export async function transferProject(
-  input: { appId: number } | { restore: true },
+  input: ({ appId: number } | { appIds: number[] } | { restore: true }) & {
+    password?: string;
+  },
 ) {
   try {
     const restore = "restore" in input;
@@ -47,7 +49,9 @@ export async function transferProject(
             excluded +
             " entries excluded",
           "Destination: " + parent,
-          "Source can contain sensitive data. Keep the unencrypted folder private. Trust only your own backups. No settings or accounts will be applied.",
+          input.password
+            ? "Password protection enabled. Keep your passphrase separate. Lost passphrases cannot be recovered."
+            : "Source can contain sensitive data. Keep the unencrypted folder private. Trust only your own backups. No settings or accounts will be applied.",
           "First paths (" +
             Math.min(paths.length, 20) +
             " of " +
@@ -58,46 +62,73 @@ export async function transferProject(
       });
       return response.response === 1;
     };
-    const result =
-      "restore" in input
-        ? await restoreSet(folder!, parent, "source", review)
-        : await appOperationCoordinator.run(
-            {
-              appId: input.appId,
-              operation: "settings:project-transfer",
-              resources: [
-                readAppResource("app-path"),
-                readAppResource("repository"),
-                readAppResource("test-files"),
-                readAppResource("runtime-config"),
-              ],
-              refuseWhenRecording: "export a project",
-            },
-            async () => {
-              const row = await db.query.apps.findFirst({
-                where: eq(apps.id, input.appId),
-              });
-              if (!row) throw Error("Missing project");
-              const root = getDyadAppPath(row.path);
-              const permission = await dialog.showMessageBox({
-                type: "warning",
-                message: "Inspect project for export?",
-                detail:
-                  root +
-                  "\n\nClose editors and stop the preview first. Check your source for private data.",
-                buttons: ["Cancel", "Review files"],
-                defaultId: 0,
-                cancelId: 0,
-              });
-              if (permission.response !== 1) return null;
-              return saveSet(
-                new Map([["project", root]]),
-                parent,
-                "source",
-                review,
-              );
-            },
-          );
+    const ids =
+      "appIds" in input
+        ? [...input.appIds].sort((a, b) => a - b)
+        : "appId" in input
+          ? [input.appId]
+          : [];
+    const roots = new Map<string, string>();
+    async function collect(i: number): Promise<string | null> {
+      if (i === ids.length) {
+        const permission = await dialog.showMessageBox({
+          type: "warning",
+          message: "Inspect selected projects for export?",
+          detail:
+            [...roots].map(([label, path]) => label + " → " + path).join("\n") +
+            "\n\nClose editors and stop previews first. Check your source for private data.",
+          buttons: ["Cancel", "Review files"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (permission.response !== 1) return null;
+        return saveSet(
+          roots,
+          parent!,
+          "source",
+          review,
+          undefined,
+          input.password,
+        );
+      }
+      const appId = ids[i];
+      const resources = [
+        readAppResource("app-path"),
+        readAppResource("repository"),
+        readAppResource("test-files"),
+        readAppResource("runtime-config"),
+      ];
+      if (appOperationCoordinator.isBusy(appId, resources)) throw Error("Busy");
+      return appOperationCoordinator.run(
+        {
+          appId,
+          operation: "settings:project-transfer",
+          resources,
+          refuseWhenRecording: "export a project",
+        },
+        async () => {
+          const row = await db.query.apps.findFirst({
+            where: eq(apps.id, appId),
+          });
+          if (!row) throw Error("Missing project");
+          const root = getDyadAppPath(row.path);
+          if ([...roots.values()].includes(root))
+            throw Error("Duplicate project");
+          roots.set(ids.length === 1 ? "project" : "project-" + appId, root);
+          return collect(i + 1);
+        },
+      );
+    }
+    const result = restore
+      ? await restoreSet(
+          folder!,
+          parent,
+          "source",
+          review,
+          undefined,
+          input.password,
+        )
+      : await collect(0);
     if (result)
       await dialog.showMessageBox({
         type: "info",
@@ -105,7 +136,7 @@ export async function transferProject(
         detail:
           result +
           (restore
-            ? "\n\nReview the project subfolder before importing it as a new app."
+            ? "\n\nReview each project folder before importing it as a new app."
             : "\n\nKeep this entire folder together."),
       });
     return !!result;

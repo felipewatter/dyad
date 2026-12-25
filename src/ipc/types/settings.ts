@@ -16,12 +16,21 @@ export const ProviderApiKeyValidationProviderSchema = z.enum([
  * Settings contracts define the IPC interface for user settings.
  * These are the simplest endpoints - no complex input, just get/set operations.
  */
+const password = z.string().min(12).max(256).optional();
 export const settingsContracts = {
   transferProject: defineContract({
     channel: "settings:project-transfer",
     input: z.union([
-      z.strictObject({ appId: z.number().int().positive() }),
-      z.strictObject({ restore: z.literal(true) }),
+      z.strictObject({ appId: z.number().int().positive(), password }),
+      z.strictObject({
+        appIds: z
+          .array(z.number().int().positive())
+          .min(2)
+          .max(20)
+          .refine((ids) => new Set(ids).size === ids.length),
+        password,
+      }),
+      z.strictObject({ restore: z.literal(true), password }),
     ]),
     output: z.boolean(),
   }),

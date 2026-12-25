@@ -90,3 +90,52 @@ it("prevents recursion, mode confusion and review-time edits", async () => {
     }),
   ).rejects.toThrow();
 });
+it("protects names and contents across multiple projects and rejects the wrong password and corruption", async () => {
+  const other = join(root, "another");
+  await mkdir(other);
+  await writeFile(join(other, "private.txt"), "second-project");
+  const key = "test transfer password";
+  const archive = (await saveSet(
+    new Map([
+      ["project-1", source],
+      ["project-2", other],
+    ]),
+    root,
+    "source",
+    yes,
+    undefined,
+    key,
+  ))!;
+  expect(await readFile(join(archive, "projects.json"), "utf8")).not.toContain(
+    "private.txt",
+  );
+  const data = join(archive, "data");
+  for (const n of await readdir(data))
+    expect(await readFile(join(data, n), "utf8")).not.toMatch(
+      /second-project|export const/,
+    );
+  await expect(
+    restoreSet(archive, root, "source", yes, undefined, "incorrect password"),
+  ).rejects.toThrow();
+  const restored = await restoreSet(
+    archive,
+    root,
+    "source",
+    yes,
+    undefined,
+    key,
+  );
+  expect(
+    await readFile(join(restored!, "project-2", "private.txt"), "utf8"),
+  ).toBe("second-project");
+  expect(
+    await readFile(join(restored!, "project-1", "index.ts"), "utf8"),
+  ).toContain("Olá");
+  const path = join(data, (await readdir(data))[0]);
+  const bytes = await readFile(path);
+  bytes[0] ^= 1;
+  await writeFile(path, bytes);
+  await expect(
+    restoreSet(archive, root, "source", yes, undefined, key),
+  ).rejects.toThrow();
+});
