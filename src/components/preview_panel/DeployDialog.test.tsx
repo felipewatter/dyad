@@ -2045,3 +2045,46 @@ describe("optional local deployment check", () => {
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 });
+
+describe("saved hosted check preference", () => {
+  const key = "dyad:hosted-typecheck:v1:1";
+  beforeEach(() => {
+    h.app.vercelProjectId = "vercel";
+    h.files.mockResolvedValue([]);
+    h.revision.mockResolvedValue({ commitHash: "a".repeat(40) });
+    h.problems.mockResolvedValue({ outcome: "passed", problems: [] });
+  });
+  afterEach(() => {
+    localStorage.removeItem(key);
+    localStorage.removeItem(key + "0");
+  });
+  it("remembers the requirement but never a passing result or permission to deploy", async () => {
+    const first = mount();
+    fireEvent.click(await screen.findByLabelText(/Require a fresh check/));
+    expect(localStorage.getItem(key)).toBe("required");
+    fireEvent.click(button("Run local check"));
+    await screen.findByText(/TypeScript passed/);
+    first.unmount();
+    mount();
+    const saved = await screen.findByLabelText(/Require a fresh check/);
+    expect((saved as HTMLInputElement).checked).toBe(true);
+    expect(button("Review and deploy").disabled).toBe(true);
+    expect(h.problems).toHaveBeenCalledTimes(1);
+    expect(h.verify).not.toHaveBeenCalled();
+    fireEvent.click(saved);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+  it("isolates apps and starts unchecked for an unrelated project", async () => {
+    localStorage.setItem(key + "0", "required");
+    mount();
+    const box = await screen.findByLabelText(/Require a local TypeScript/);
+    expect((box as HTMLInputElement).checked).toBe(false);
+  });
+  it("shows unreadable preferences and defaults to requiring a new check", async () => {
+    localStorage.setItem(key, "bad");
+    mount();
+    await screen.findByText(/Preference unavailable/);
+    expect(button("Review and deploy").disabled).toBe(true);
+    expect(h.dispatch).not.toHaveBeenCalled();
+  });
+});

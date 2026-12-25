@@ -893,7 +893,31 @@ function HostedDeploy({
 }) {
   const { project, ready, isProduction } = useDatabaseContext(app);
   const [confirmed, setConfirmed] = useState(false);
-  const [required, setRequired] = useState(false);
+  const key = "dyad:hosted-typecheck:v1:" + app.id;
+  const [policy, setPolicy] = useState(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw === null || raw === "required")
+        return { saved: raw === "required", failed: false };
+    } catch {
+      /* Explicit choice required below. */
+    }
+    return { saved: false, failed: true };
+  });
+  const [required, setRequired] = useState(policy.saved || policy.failed);
+  function remember(value: boolean) {
+    try {
+      if (value) localStorage.setItem(key, "required");
+      else localStorage.removeItem(key);
+      setPolicy({ saved: value, failed: false });
+      quality.reset();
+      preflight.reset();
+      setRequired(value);
+    } catch {
+      setPolicy({ ...policy, failed: true });
+      setRequired(true);
+    }
+  }
   const quality = useMutation({
     mutationFn: async () => {
       const revision = await cleanRevision(app.id);
@@ -979,7 +1003,9 @@ function HostedDeploy({
                 <input
                   type="checkbox"
                   checked={required}
-                  disabled={quality.isPending || preflight.isPending}
+                  disabled={
+                    policy.saved || quality.isPending || preflight.isPending
+                  }
                   onChange={(event) => {
                     quality.reset();
                     preflight.reset();
@@ -988,6 +1014,22 @@ function HostedDeploy({
                 />
                 Require a local TypeScript check for this deployment
               </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={policy.saved}
+                  disabled={quality.isPending || preflight.isPending}
+                  onChange={(event) => remember(event.target.checked)}
+                />
+                Require a fresh check for every hosted deployment of this app on
+                this device
+              </label>
+              {policy.failed && (
+                <p role="alert">
+                  Preference unavailable. Check the selection before continuing.
+                  Changes apply to this dialog only.
+                </p>
+              )}
               {required && (
                 <>
                   <p>
