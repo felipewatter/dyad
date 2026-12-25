@@ -1,3 +1,7 @@
+import {
+  listPickerRepos,
+  listPickerBranches,
+} from "../utils/github_picker_pages";
 import { IpcMainInvokeEvent } from "electron";
 import fetch from "../utils/github_fetch";
 import { writeSettings, readSettings } from "../../main/settings";
@@ -548,30 +552,7 @@ async function handleListGithubRepos(): Promise<
       throw new DyadError("Not authenticated with GitHub.", DyadErrorKind.Auth);
     }
 
-    // Fetch user's repositories
-    const response = await fetch(
-      `${getGitHubApiBase()}/user/repos?per_page=100&sort=updated`,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/vnd.github+json",
-        },
-      },
-    );
-
-    if (!response.ok) {
-      const errorData = (await response.json()) as any;
-      throw new Error(
-        `GitHub API error: ${errorData.message || response.statusText}`,
-      );
-    }
-
-    const repos = (await response.json()) as any[];
-    return repos.map((repo: any) => ({
-      name: repo.name,
-      full_name: repo.full_name,
-      private: repo.private,
-    }));
+    return await listPickerRepos(accessToken);
   } catch (err: any) {
     if (err instanceof DyadError) throw err;
     logger.error("[GitHub Handler] Failed to list repos:", err);
@@ -592,29 +573,7 @@ async function handleGetRepoBranches(
       throw new DyadError("Not authenticated with GitHub.", DyadErrorKind.Auth);
     }
 
-    // Fetch repository branches
-    const response = await fetch(
-      `${getGitHubApiBase()}/repos/${owner}/${repo}/branches`,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/vnd.github+json",
-        },
-      },
-    );
-
-    if (!response.ok) {
-      const errorData = (await response.json()) as any;
-      throw new Error(
-        `GitHub API error: ${errorData.message || response.statusText}`,
-      );
-    }
-
-    const branches = (await response.json()) as any[];
-    return branches.map((branch: any) => ({
-      name: branch.name,
-      commit: { sha: branch.commit.sha },
-    }));
+    return await listPickerBranches(accessToken, owner, repo);
   } catch (err: any) {
     if (err instanceof DyadError) throw err;
     logger.error("[GitHub Handler] Failed to get repo branches:", err);
