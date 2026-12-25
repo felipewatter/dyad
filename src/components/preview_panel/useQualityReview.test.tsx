@@ -35,6 +35,8 @@ it("counts likely issues without returning text, form data or element identifier
   expect(result.counts).toEqual({
     alt: 1,
     main: 0,
+    duplicateId: 0,
+    brokenLabel: 0,
     positiveTab: 0,
     clickOnly: 0,
     link: 0,
@@ -124,4 +126,21 @@ it("exports validated counters and dimensions only", () => {
   expect(() =>
     exportQuality({ ...report, counts: { ...report.counts, link: -2 } }),
   ).toThrow();
+});
+it("flags missing label targets and repeated IDs without disclosing their values", () => {
+  const result = inspect(
+    '<span id="secret">Caption</span><input aria-labelledby="secret"><input aria-labelledby="missing"><div id="secret"></div><label for="lost">Caption</label><button><img alt=""></button>',
+  );
+  expect(result.counts).toMatchObject({
+    duplicateId: 1,
+    brokenLabel: 2,
+    label: 1,
+    button: 1,
+  });
+  expect(JSON.stringify(result)).not.toMatch(/secret|Caption|missing|lost/);
+});
+it("bounds long reference lists and marks partial results", () => {
+  expect(
+    inspect('<input aria-labelledby="' + "id ".repeat(60) + '">').partial,
+  ).toBe(true);
 });

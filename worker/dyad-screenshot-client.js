@@ -200,6 +200,8 @@
       heading: 0,
       overflow: 0,
       main: 0,
+      duplicateId: 0,
+      brokenLabel: 0,
       positiveTab: 0,
       clickOnly: 0,
       link: 0,
@@ -207,14 +209,33 @@
     const root = document.documentElement;
     const walker = document.createTreeWalker(root, 1);
     let scanned = 0;
+    let truncatedLabels = false;
+    const seenIds = new Set();
     let heading = 0;
     let node;
     while (scanned < 3000 && (node = walker.nextNode())) {
       scanned++;
       if (node.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+      if (node.id) {
+        if (seenIds.has(node.id)) counts.duplicateId++;
+        seenIds.add(node.id);
+      }
+      const raw = node.getAttribute("aria-labelledby")?.trim();
+      // Bound lookups, even for an unusually large list of references.
+      const ids = raw ? raw.slice(0, 2048).split(/\s+/, 33) : [];
+      const targets = ids.slice(0, 32).map((id) => document.getElementById(id));
+      if (raw?.length > 2048 || ids.length > 32) truncatedLabels = true;
+      if (
+        targets.some((t) => !t) ||
+        (node.matches("label[for]") && !node.control)
+      )
+        counts.brokenLabel++;
       const name =
         node.getAttribute("aria-label")?.trim() ||
-        node.getAttribute("aria-labelledby")?.trim() ||
+        targets.some(
+          (t) =>
+            t?.textContent?.trim() || t?.getAttribute("aria-label")?.trim(),
+        ) ||
         node.getAttribute("title")?.trim();
       if (
         node.matches(
@@ -235,7 +256,7 @@
         node.matches("button") &&
         !name &&
         !node.textContent?.trim() &&
-        !node.querySelector("img[alt]")
+        !node.querySelector('img[alt]:not([alt=""])')
       )
         counts.button++;
       if (node.matches('main:not([role]),[role="main"]')) counts.main++;
@@ -273,7 +294,7 @@
         scanned,
         width: window.innerWidth,
         height: window.innerHeight,
-        partial: scanned === 3000 && !!walker.nextNode(),
+        partial: truncatedLabels || (scanned === 3000 && !!walker.nextNode()),
       },
       "*",
     );

@@ -23,6 +23,8 @@ const Result = z.object({
     button: count,
     heading: count,
     main: count,
+    duplicateId: count,
+    brokenLabel: count,
     positiveTab: count,
     clickOnly: count,
     link: count,
@@ -154,6 +156,8 @@ export function useQualityReview(
                   {report.counts.clickOnly}
                 </li>
                 <li>Positive tab order values · {report.counts.positiveTab}</li>
+                <li>Repeated visible IDs · {report.counts.duplicateId}</li>
+                <li>Broken label references · {report.counts.brokenLabel}</li>
                 <li>Main landmarks found · {report.counts.main}</li>
                 <li>Skipped heading levels · {report.counts.heading}</li>
                 <li>Horizontal overflow · {report.counts.overflow} px</li>
