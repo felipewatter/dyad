@@ -172,3 +172,43 @@ it("clears stale links instead of attributing them to a new commit on export", a
     head.mockReset();
   }
 });
+
+import { linkedResult } from "./Requirements";
+import type { TestsRunStatePayload } from "@/ipc/types/tests";
+it("requires all exact cases and rejects partial or interrupted evidence", () => {
+  const row = {
+    file: "a.ts",
+    status: "passed" as const,
+    tests: [{ line: 5, title: "[REQ-10] Save", status: "passed" as const }],
+  };
+  const run: TestsRunStatePayload = {
+    appId: 1,
+    state: "finished",
+    runId: 1,
+    source: "panel",
+    results: [row],
+  };
+  const check = (value: TestsRunStatePayload) =>
+    linkedResult(value, "REQ-10", ["a.ts:5"]);
+  expect(check(run)).toBe("passed");
+  expect(linkedResult(run, "REQ-1", ["a.ts:5"])).toBe("inconclusive");
+  expect(linkedResult(run, "REQ-10", ["a.ts:5", "b.ts:6"])).toBe(
+    "inconclusive",
+  );
+  expect(check({ ...run, wasStopped: true })).toBe("inconclusive");
+  expect(check({ ...run, results: [{ ...row, incomplete: true }] })).toBe(
+    "inconclusive",
+  );
+  expect(
+    check({
+      ...run,
+      results: [
+        {
+          ...row,
+          status: "failed",
+          tests: [{ ...row.tests[0], status: "failed" }],
+        },
+      ],
+    }),
+  ).toBe("failed");
+});

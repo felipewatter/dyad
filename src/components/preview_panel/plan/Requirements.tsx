@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { ipc } from "@/ipc/types";
-import type { TestSpec } from "@/ipc/types/tests";
+import type { TestSpec, TestsRunStatePayload } from "@/ipc/types/tests";
 import { Button } from "@/components/ui/button";
 
 // Requirements live in the existing versioned plan. A checkbox is a plan
@@ -138,6 +138,36 @@ export function matrixCell(text: string) {
     /[a-zA-Z0-9 _-]/.test(c) ? c : "&#" + c.codePointAt(0) + ";",
   ).join("");
 }
+export function linkedResult(
+  run: TestsRunStatePayload,
+  id: string,
+  locations: string[],
+) {
+  if (
+    run.state !== "finished" ||
+    run.wasStopped ||
+    run.infraError ||
+    !locations.length
+  )
+    return "inconclusive";
+  const seen = new Set<string>();
+  for (const result of run.results ?? []) {
+    const linked = locations.filter((loc) => loc.startsWith(result.file + ":"));
+    if (!linked.length) continue;
+    if (result.incomplete || result.status === "inconclusive")
+      return "inconclusive";
+    for (const item of result.tests ?? []) {
+      const location = result.file + ":" + item.line;
+      if (!linked.includes(location) || !item.title.includes("[" + id + "]"))
+        continue;
+      if (item.status === "failed") return "failed";
+      if (item.status !== "passed" || seen.has(location)) return "inconclusive";
+      seen.add(location);
+    }
+    if (result.status !== "passed") return "inconclusive";
+  }
+  return seen.size === locations.length ? "passed" : "inconclusive";
+}
 async function cleanCommit(appId: number) {
   try {
     const { commitHash } = await ipc.app.getCurrentCommitHash({ appId });
@@ -171,6 +201,63 @@ export function Requirements({
   );
   const rows = trace(content, specs);
   const reviewable = accepted && !!chatId && !!revision;
+  const [run, setRun] = useState<{
+    id: number;
+    at: number;
+    results: Record<string, string>;
+    sandboxed?: boolean;
+    isolation?: string;
+  }>();
+  useEffect(() => {
+    setRun(undefined);
+    if (!specs || !source || !reviewable || !ipc.events?.tests?.onRunState)
+      return;
+    let token = 0,
+      active: number | undefined,
+      begin: Promise<string | null> | undefined;
+    const unsubscribe = ipc.events.tests.onRunState((event) => {
+      if (event.appId !== appId || event.source !== "panel") return;
+      if (event.state === "started") {
+        token++;
+        active = event.runId;
+        begin = cleanCommit(appId);
+        setRun(undefined);
+      } else if (
+        event.state === "finished" &&
+        active === event.runId &&
+        begin
+      ) {
+        active = undefined;
+        const current = token;
+        const results = Object.fromEntries(
+          trace(content, specs)
+            .filter((row) => !row.duplicate && row.links.length)
+            .map((row) => [row.id, linkedResult(event, row.id, row.links)]),
+        );
+        const summary = {
+          id: event.runId,
+          at: Date.now(),
+          results,
+          sandboxed: event.sandboxed,
+          isolation: event.isolation?.mode,
+        };
+        void Promise.all([begin, cleanCommit(appId)]).then(([a, b]) => {
+          if (current !== token) return;
+          if (a === source && b === source) setRun(summary);
+          else {
+            setChanged(true);
+            setSpecs(undefined);
+            setSource(null);
+            setState("idle");
+          }
+        });
+      }
+    });
+    return () => {
+      token++;
+      unsubscribe();
+    };
+  }, [appId, chatId, revision, content, source, specs, reviewable]);
   const keyFor = (id: string) =>
     "dyad:plan-review:v1:" + JSON.stringify([appId, chatId, revision, id]);
 
@@ -225,7 +312,8 @@ export function Requirements({
     }
     const snapshot = {
       lookupCommit: source,
-      version: 4,
+      version: 5,
+      observedPanelRun: run ?? null,
       chatId,
       appId,
       revision,
@@ -281,7 +369,12 @@ export function Requirements({
           " | " +
           (row.manualPlanReview ?? "Unavailable") +
           " | " +
-          matrixCell(location) +
+          matrixCell(
+            location +
+              (run?.results[row.id]
+                ? " · Linked tests: " + run.results[row.id]
+                : ""),
+          ) +
           " |",
       );
       row.criteria.forEach((criterion, i) =>
@@ -354,6 +447,18 @@ export function Requirements({
               Export Markdown matrix
             </Button>
           </div>
+          {source && reviewable && (
+            <p>
+              Keep this view mounted while running linked cases in Tests. Only
+              completed panel runs observed at the same clean revision are
+              matched. Passing cases do not by themselves establish acceptance.
+            </p>
+          )}
+          {run && (
+            <p>
+              Observed test run {run.id} · {new Date(run.at).toLocaleString()}
+            </p>
+          )}
           {changed && (
             <p role="alert">
               Source changed. Refresh test links before exporting.
@@ -414,7 +519,11 @@ export function Requirements({
                 <p>Duplicate ID — resolve in plan</p>
               ) : (
                 state === "loaded" && (
-                  <p>{r.links.join(", ") || "No matching test title"}</p>
+                  <p>
+                    {r.links.join(", ") || "No matching test title"}
+                    {run?.results[r.id] &&
+                      " · Linked tests: " + run.results[r.id]}
+                  </p>
                 )
               )}
             </div>
