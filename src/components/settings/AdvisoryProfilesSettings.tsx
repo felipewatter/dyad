@@ -78,10 +78,30 @@ export function AdvisoryProfilesSettings() {
     !!parent?.profile &&
     (!parentPrompt || parentHash !== parent.profile.digest);
   const broad = !scope.startsWith("app-");
+  const override =
+    !!selection &&
+    !broad &&
+    !!current &&
+    selection !== "inherit" &&
+    (selection === "off"
+      ? !!current.profile
+      : current.profile?.promptId !== selected?.id ||
+        current.profile?.digest !== digest);
+  const protectedApps = broad
+    ? apps.filter(
+        (a) =>
+          (scope === "global" || "collection-" + a.collectionId === scope) &&
+          !affected.some((v) => v.id === a.id),
+      )
+    : [];
   const fingerprint = JSON.stringify([
     scope,
     selection,
     config?.revision,
+    current,
+    active?.content,
+    app?.collectionId,
+    protectedApps.map((a) => [a.id, a.name]),
     selected?.content,
     parentPrompt?.content,
     affected.map((a) => [a.id, a.name, a.collectionId]),
@@ -90,7 +110,7 @@ export function AdvisoryProfilesSettings() {
     !!loading ||
     !!appsError ||
     changedParent ||
-    (broad && approved !== fingerprint);
+    ((broad || override) && approved !== fingerprint);
   async function save() {
     if (blocked) return;
     setSaving(true);
@@ -225,6 +245,36 @@ export function AdvisoryProfilesSettings() {
             ))}
           </ul>
         </details>
+      )}
+      {selection && protectedApps.length > 0 && (
+        <details>
+          <summary>
+            Unchanged by this assignment · {protectedApps.length}
+          </summary>
+          <ul>
+            {protectedApps.map((a) => (
+              <li key={a.id}>
+                {a.name} ·{" "}
+                {scopes.get(
+                  effectiveProfile(assignments, "app-" + a.id, a.collectionId)
+                    ?.key ?? "",
+                ) ?? "Default"}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {override && (
+        <label className="block text-sm">
+          <input
+            type="checkbox"
+            disabled={saving}
+            checked={approved === fingerprint}
+            onChange={(e) => setApproved(e.target.checked ? fingerprint : "")}
+          />{" "}
+          I reviewed the current preference and want to override it for this app
+          only
+        </label>
       )}
       {selection && broad && (
         <label className="block text-sm">

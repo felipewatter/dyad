@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { render, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AdvisoryProfilesSettings } from "./AdvisoryProfilesSettings";
 const data = vi.hoisted(() => ({
+  assigned: false,
   name: "Sample",
   instructions: "Use legible fonts",
 }));
@@ -12,7 +13,17 @@ vi.mock("@/hooks/useLoadApps", () => ({
   }),
 }));
 vi.mock("@/hooks/useSettings", () => ({
-  useSettings: () => ({ settings: {}, updateSettings: save }),
+  useSettings: () => ({
+    settings: data.assigned
+      ? {
+          advisoryProfiles: {
+            revision: 1,
+            assignments: { global: { promptId: 1, digest: "a".repeat(64) } },
+          },
+        }
+      : {},
+    updateSettings: save,
+  }),
 }));
 vi.mock("@/hooks/useAppCollections", () => ({
   useAppCollections: () => ({ collections: [] }),
@@ -75,5 +86,27 @@ it("requires broad confirmation again after scope or content changes", async () 
     view.unmount();
     data.name = "Sample";
     data.instructions = "Use legible fonts";
+  }
+});
+
+it("requires explicit acknowledgement before overriding an inherited choice", async () => {
+  data.assigned = true;
+  save.mockClear();
+  const view = render(<AdvisoryProfilesSettings />);
+  try {
+    const [scope, choice] = screen.getAllByRole("combobox");
+    fireEvent.change(scope, { target: { value: "app-3" } });
+    fireEvent.change(choice, { target: { value: "off" } });
+    const action = screen.getByText(
+      "Apply to App · Sample",
+    ) as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(/override it for this app/));
+    expect(action.disabled).toBe(false);
+    fireEvent.change(choice, { target: { value: "1" } });
+    expect(action.disabled).toBe(true);
+  } finally {
+    data.assigned = false;
+    view.unmount();
   }
 });
