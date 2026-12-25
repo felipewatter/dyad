@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -20,6 +21,7 @@ import {
 } from "vitest";
 import { eq } from "drizzle-orm";
 
+import { ipc } from "@/ipc/types";
 import { apps, chats } from "@/db/schema";
 import { readSettings, writeSettings } from "@/main/settings";
 import {
@@ -335,6 +337,69 @@ describe("GitHub connector actions (integration)", () => {
       within(reconnectCard).getByRole("button", { name: "Connect to GitHub" }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sync to GitHub" })).toBeNull();
+  }, 90_000);
+
+  it("ignores stale branch lists and requires a fresh choice for an empty repo", async () => {
+    await resetFakeGitHub();
+    const app = await createFixtureApp("github-switch-repos");
+    await mountAppDetails(app);
+    await connectGitHub(app);
+
+    vi.spyOn(ipc.github, "listRepos").mockResolvedValue(
+      ["first", "second", "empty"].map((name) => ({
+        name,
+        full_name: `testuser/${name}`,
+        private: false,
+      })),
+    );
+    const branch = (name: string) => ({ name, commit: { sha: "abc" } });
+    let finishFirst!: (branches: ReturnType<typeof branch>[]) => void;
+    const first = new Promise<ReturnType<typeof branch>[]>((resolve) => {
+      finishFirst = resolve;
+    });
+    const branches = vi
+      .spyOn(ipc.github, "getRepoBranches")
+      .mockImplementation(async ({ repo }) => {
+        if (repo === "first") return first;
+        return repo === "second" ? [branch("release")] : [];
+      });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect to existing repo" }),
+    );
+    const repo = await screen.findByTestId("github-repo-select");
+    const submit = screen.getByRole("button", {
+      name: "Connect to Repo",
+    }) as HTMLButtonElement;
+    await harness.selectFromBaseUiSelect(repo, "testuser/first");
+    await waitFor(() =>
+      expect(branches).toHaveBeenCalledWith({
+        owner: "testuser",
+        repo: "first",
+      }),
+    );
+    const pendingDisabled = submit.disabled;
+    await harness.selectFromBaseUiSelect(repo, "testuser/second");
+    const picker = screen.getByTestId("github-branch-select");
+    await waitFor(() => expect(picker.textContent).toContain("release"));
+    await act(async () => {
+      finishFirst([branch("stale")]);
+      await first;
+    });
+    expect(picker.textContent).toContain("release");
+    expect(pendingDisabled).toBe(true);
+    expect(submit.disabled).toBe(false);
+
+    await harness.selectFromBaseUiSelect(repo, "testuser/empty");
+    await waitFor(() =>
+      expect(picker.textContent).toContain("Select a branch"),
+    );
+    expect(submit.disabled).toBe(true);
+    await harness.selectFromBaseUiSelect(picker, /Type custom branch name/);
+    fireEvent.change(screen.getByTestId("github-custom-branch-input"), {
+      target: { value: "first-branch" },
+    });
+    expect(submit.disabled).toBe(false);
   }, 90_000);
 
   it("connects an existing repository with a custom branch", async () => {

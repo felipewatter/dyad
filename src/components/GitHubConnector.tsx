@@ -808,7 +808,8 @@ export function UnconnectedGitHubConnector({
     [],
   );
   const [isLoadingBranches, setIsLoadingBranches] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState<string>("main");
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const [newRepoBranch, setNewRepoBranch] = useState("main");
   const [branchInputMode, setBranchInputMode] = useState<"select" | "custom">(
     "select",
   );
@@ -883,36 +884,39 @@ export function UnconnectedGitHubConnector({
     }
   };
 
-  // Load branches when a repo is selected
   useEffect(() => {
-    if (selectedRepo && repoSetupMode === "existing") {
-      loadRepoBranches();
-    }
-  }, [selectedRepo, repoSetupMode]);
+    if (!selectedRepo || repoSetupMode !== "existing") return;
 
-  const loadRepoBranches = async () => {
-    if (!selectedRepo) return;
-
+    // A late response must not change the next repository's options or
+    // enable its submit button while its own request is still pending.
+    let cancelled = false;
     setIsLoadingBranches(true);
-    setBranchInputMode("select"); // Reset to select mode when loading new repo
-    setCustomBranchName(""); // Clear custom branch name
-    try {
-      const [owner, repo] = selectedRepo.split("/");
-      const branches = await ipc.github.getRepoBranches({ owner, repo });
-      setAvailableBranches(branches);
-      // Default to main if available, otherwise first branch
-      const defaultBranch =
-        branches.find((b) => b.name === "main" || b.name === "master") ||
-        branches[0];
-      if (defaultBranch) {
-        setSelectedBranch(defaultBranch.name);
+    setAvailableBranches([]);
+    setSelectedBranch("");
+    setBranchInputMode("select");
+    setCustomBranchName("");
+
+    const loadBranches = async () => {
+      try {
+        const [owner, repo] = selectedRepo.split("/");
+        const branches = await ipc.github.getRepoBranches({ owner, repo });
+        if (cancelled) return;
+        setAvailableBranches(branches);
+        const defaultBranch =
+          branches.find((b) => b.name === "main" || b.name === "master") ??
+          branches[0];
+        setSelectedBranch(defaultBranch?.name ?? "");
+      } catch (error) {
+        if (!cancelled) console.error("Failed to load repo branches:", error);
+      } finally {
+        if (!cancelled) setIsLoadingBranches(false);
       }
-    } catch (error) {
-      console.error("Failed to load repo branches:", error);
-    } finally {
-      setIsLoadingBranches(false);
-    }
-  };
+    };
+    void loadBranches();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRepo, repoSetupMode]);
 
   const checkRepoAvailability = useCallback(
     async (name: string) => {
@@ -952,9 +956,18 @@ export function UnconnectedGitHubConnector({
     [checkRepoAvailability],
   );
 
+  const branchToUse =
+    branchInputMode === "custom" ? customBranchName.trim() : selectedBranch;
+  const canSubmit =
+    canConnectRepository &&
+    !isCreatingRepo &&
+    (repoSetupMode === "create"
+      ? repoAvailable !== false && !!repoName
+      : !!selectedRepo && !isLoadingBranches && !!branchToUse);
+
   const handleSetupRepo = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!appId) return;
+    if (!appId || !canSubmit) return;
 
     if (repoSetupMode === "create") {
       send({
@@ -965,14 +978,12 @@ export function UnconnectedGitHubConnector({
           mode: "create",
           org: githubOrg,
           repo: repoName,
-          branch: selectedBranch,
+          branch: newRepoBranch,
           thenAutoPush: true,
         },
       });
     } else {
       const [owner, repo] = selectedRepo.split("/");
-      const branchToUse =
-        branchInputMode === "custom" ? customBranchName : selectedBranch;
       send({
         type: "OP_REQUESTED",
         op: {
@@ -1241,11 +1252,13 @@ export function UnconnectedGitHubConnector({
             {/* Branch Selection */}
             <div>
               <Label className="block text-sm font-medium">Branch</Label>
-              {repoSetupMode === "existing" && selectedRepo ? (
+              {repoSetupMode === "existing" ? (
                 <div className="space-y-2">
                   <Select
                     value={
-                      branchInputMode === "select" ? selectedBranch : "custom"
+                      branchInputMode === "select"
+                        ? selectedBranch || null
+                        : "custom"
                     }
                     onValueChange={(value) => {
                       if (value === "custom") {
@@ -1256,7 +1269,7 @@ export function UnconnectedGitHubConnector({
                         setSelectedBranch(value);
                       }
                     }}
-                    disabled={isLoadingBranches}
+                    disabled={!selectedRepo || isLoadingBranches}
                   >
                     <SelectTrigger
                       className="w-full mt-1"
@@ -1297,8 +1310,8 @@ export function UnconnectedGitHubConnector({
               ) : (
                 <Input
                   className="w-full mt-1"
-                  value={selectedBranch}
-                  onChange={(e) => setSelectedBranch(e.target.value)}
+                  value={newRepoBranch}
+                  onChange={(e) => setNewRepoBranch(e.target.value)}
                   placeholder="main"
                   disabled={isCreatingRepo}
                   data-testid="github-new-repo-branch-input"
@@ -1306,19 +1319,7 @@ export function UnconnectedGitHubConnector({
               )}
             </div>
 
-            <Button
-              type="submit"
-              disabled={
-                !canConnectRepository ||
-                isCreatingRepo ||
-                (repoSetupMode === "create" &&
-                  (repoAvailable === false || !repoName)) ||
-                (repoSetupMode === "existing" &&
-                  (!selectedRepo ||
-                    !selectedBranch ||
-                    (branchInputMode === "custom" && !customBranchName.trim())))
-              }
-            >
+            <Button type="submit" disabled={!canSubmit}>
               {isCreatingRepo
                 ? repoSetupMode === "create"
                   ? "Creating..."
