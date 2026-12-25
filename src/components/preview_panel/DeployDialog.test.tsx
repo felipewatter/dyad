@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   preview: vi.fn(),
   migrate: vi.fn(),
   verify: vi.fn(),
+  revision: vi.fn(),
+  problems: vi.fn(),
   dispatch: vi.fn(),
   sync: vi.fn(),
   deployments: vi.fn(),
@@ -55,7 +57,8 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@/ipc/types", () => ({
   ipc: {
-    app: { getApp: vi.fn(async () => h.app) },
+    app: { getApp: vi.fn(async () => h.app), getCurrentCommitHash: h.revision },
+    misc: { checkProblems: h.problems },
     system: { openExternalUrl: h.openExternalUrl },
     neon: {
       fakeConnect: h.fakeConnect,
@@ -1999,5 +2002,46 @@ describe("already hosted on Coolify", () => {
     rerender();
     await screen.findByText("Coolify deployment finished.");
     expect(h.coolifyDeploy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("optional local deployment check", () => {
+  async function setup() {
+    h.app.vercelProjectId = "vercel";
+    h.files.mockResolvedValue([]);
+    h.revision.mockResolvedValue({ commitHash: "a".repeat(40) });
+    h.problems.mockResolvedValue({ outcome: "passed", problems: [] });
+    mount();
+    fireEvent.click(await screen.findByLabelText(/Require a local TypeScript/));
+    expect(button("Review and deploy").disabled).toBe(true);
+    fireEvent.click(button("Run local check"));
+  }
+  it.each(["errors", "incomplete", undefined])(
+    "blocks a missing or unsuccessful result (%s)",
+    async (outcome) => {
+      h.problems.mockResolvedValueOnce({ outcome, problems: [] });
+      await setup();
+      await screen.findByText(/Review Problems and retry/);
+      expect(button("Review and deploy").disabled).toBe(true);
+      expect(h.verify).not.toHaveBeenCalled();
+      expect(h.dispatch).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects changes during a check", async () => {
+    h.revision.mockResolvedValueOnce({ commitHash: "b".repeat(40) });
+    await setup();
+    await screen.findByText(/unchanged, committed app/);
+    expect(h.verify).not.toHaveBeenCalled();
+  });
+  it("requires separate deployment confirmation and invalidates an old result", async () => {
+    await setup();
+    await screen.findByText(/TypeScript passed/);
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(h.migrate).not.toHaveBeenCalled();
+    h.files.mockResolvedValue([{ path: "new.ts" }]);
+    fireEvent.click(button("Review and deploy"));
+    await screen.findByText(/unchanged, committed app/);
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(h.dispatch).not.toHaveBeenCalled();
   });
 });

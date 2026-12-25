@@ -869,6 +869,21 @@ function CloudflareDeployStep({ app }: { app: App }) {
   );
 }
 
+async function cleanRevision(appId: number, expected?: string) {
+  const { commitHash } = await ipc.app.getCurrentCommitHash({ appId });
+  if (
+    !commitHash ||
+    !/^([0-9a-f]{40}|[0-9a-f]{64})$/i.test(commitHash) ||
+    (expected && commitHash !== expected) ||
+    (await ipc.git.getUncommittedFiles({ appId })).length
+  ) {
+    throw new Error(
+      "This check needs an unchanged, committed app. Commit any changes and run the check again.",
+    );
+  }
+  return commitHash;
+}
+
 function HostedDeploy({
   app,
   onBusyChange,
@@ -878,12 +893,35 @@ function HostedDeploy({
 }) {
   const { project, ready, isProduction } = useDatabaseContext(app);
   const [confirmed, setConfirmed] = useState(false);
+  const [required, setRequired] = useState(false);
+  const quality = useMutation({
+    mutationFn: async () => {
+      const revision = await cleanRevision(app.id);
+      const result = await ipc.misc.checkProblems({ appId: app.id });
+      if (result.outcome !== "passed" || result.problems.length) {
+        throw new Error(
+          result.outcome === "errors"
+            ? "TypeScript errors found. Review Problems and retry."
+            : "TypeScript check incomplete. Review Problems and retry.",
+        );
+      }
+      return cleanRevision(app.id, revision);
+    },
+  });
   const [databaseVerified, setDatabaseVerified] = useState(false);
   // Reject remote history that would require a merge before changing production.
   // A later remote change or network failure can still interrupt the push.
   const preflight = useMutation({
-    mutationFn: () =>
-      ipc.github.verifyConnection({ appId: app.id, requirePushable: true }),
+    mutationFn: async () => {
+      if (required) {
+        if (!quality.data) throw new Error("Run the local check first.");
+        await cleanRevision(app.id, quality.data);
+      }
+      return ipc.github.verifyConnection({
+        appId: app.id,
+        requirePushable: true,
+      });
+    },
     onSuccess: () => setConfirmed(true),
   });
   const needsMigration =
@@ -936,6 +974,48 @@ function HostedDeploy({
                   onRetry={() => void project.refetch()}
                 />
               ))}
+            <div className="space-y-2 rounded-md border p-3 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={required}
+                  disabled={quality.isPending || preflight.isPending}
+                  onChange={(event) => {
+                    quality.reset();
+                    preflight.reset();
+                    setRequired(event.target.checked);
+                  }}
+                />
+                Require a local TypeScript check for this deployment
+              </label>
+              {required && (
+                <>
+                  <p>
+                    Uses the Problems checker in this project. Commit changes
+                    first. Running the check does not publish or apply
+                    migrations.
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={quality.isPending || preflight.isPending}
+                    onClick={() => {
+                      preflight.reset();
+                      quality.mutate();
+                    }}
+                  >
+                    {quality.isPending
+                      ? "Checking locally…"
+                      : "Run local check"}
+                  </Button>
+                  {quality.isSuccess && (
+                    <p role="status">
+                      TypeScript passed · {quality.data.slice(0, 10)}
+                    </p>
+                  )}
+                  {quality.isError && <ErrorNotice error={quality.error} />}
+                </>
+              )}
+            </div>
             {preflight.isError && (
               <>
                 <ErrorNotice error={preflight.error} />
@@ -947,7 +1027,11 @@ function HostedDeploy({
               </>
             )}
             <Button
-              disabled={!ready || preflight.isPending}
+              disabled={
+                !ready ||
+                preflight.isPending ||
+                (required && !quality.isSuccess)
+              }
               onClick={() => preflight.mutate()}
             >
               {preflight.isPending ? "Checking GitHub…" : "Review and deploy"}
@@ -962,7 +1046,11 @@ function HostedDeploy({
             onVerified={() => setDatabaseVerified(true)}
           />
         ) : (
-          <PushDeployment app={app} onBusyChange={onBusyChange} />
+          <PushDeployment
+            app={app}
+            checkedRevision={required ? quality.data : undefined}
+            onBusyChange={onBusyChange}
+          />
         )}
       </div>
     </div>
@@ -972,7 +1060,9 @@ function HostedDeploy({
 function PushDeployment({
   app,
   onBusyChange,
+  checkedRevision,
 }: {
+  checkedRevision?: string;
   app: App;
   onBusyChange: (busy: boolean) => void;
 }) {
@@ -984,6 +1074,8 @@ function PushDeployment({
   const [environmentWarning, setEnvironmentWarning] = useState<string>();
   const push = useMutation({
     mutationFn: async () => {
+      if (checkedRevision) await cleanRevision(app.id, checkedRevision);
+      if (!mounted.current) return;
       await ipc.github.verifyConnection({
         appId: app.id,
         requirePushable: true,
@@ -1002,8 +1094,10 @@ function PushDeployment({
         }
         setEnvironmentWarning(result.warning);
       }
-      if (!(await commit())) return;
+      if (!checkedRevision && !(await commit())) return;
       await dismissBanner();
+      if (!mounted.current) return;
+      if (checkedRevision) await cleanRevision(app.id, checkedRevision);
       if (!mounted.current) return;
       const receipt = await github.dispatch({
         type: "OP_REQUESTED",
