@@ -255,6 +255,30 @@ function Diff({
   );
 }
 
+type BaselineEvent = { at: number; hash: string; kind: "saved" | "removed" };
+function readHistory(key: string): BaselineEvent[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw || raw.length > 8192) return [];
+    const rows: unknown = JSON.parse(raw);
+    return Array.isArray(rows) &&
+      rows.length <= 20 &&
+      rows.every(
+        (row) =>
+          row &&
+          Number.isSafeInteger(row.at) &&
+          row.at > 0 &&
+          row.at <= Date.now() &&
+          ["saved", "removed"].includes(row.kind) &&
+          typeof row.hash === "string" &&
+          /^[a-z0-9_-]{1,64}$/i.test(row.hash),
+      )
+      ? rows
+      : [];
+  } catch {
+    return [];
+  }
+}
 export function Comparison({
   shots,
   appId,
@@ -272,6 +296,23 @@ export function Comparison({
       return null;
     }
   });
+  const ledger = key + ":history";
+  const [history, setHistory] = useState(() =>
+    appId ? readHistory(ledger) : [],
+  );
+  function record(kind: BaselineEvent["kind"], hash: string) {
+    try {
+      const next = [
+        { kind, hash, at: Date.now() },
+        ...readHistory(ledger),
+      ].slice(0, 20);
+      localStorage.setItem(ledger, JSON.stringify(next));
+      setHistory(next);
+      setNotice("");
+    } catch {
+      setNotice("Reference changed, but history could not be saved.");
+    }
+  }
   const [notice, setNotice] = useState("");
   const [base, setBase] = useState(
     saved && shots.has(saved) ? saved : commits[1],
@@ -375,9 +416,47 @@ export function Comparison({
                 ? "Saved reference commit · " + saved.slice(0, 12)
                 : "Saved reference unavailable. Review a replacement."
               : "No saved reference."}{" "}
-            Only the commit selection is remembered on this device. Recheck the
-            image and capture conditions each time.
+            Up to 20 reference changes are kept locally without image copies.
+            Recheck the image and capture conditions each time.
           </p>
+          {history.length > 0 && (
+            <details>
+              <summary>Reference history · {history.length}</summary>
+              <ol>
+                {history.map((row, index) => (
+                  <li key={index}>
+                    {new Date(row.at).toLocaleString()} · {row.kind} ·{" "}
+                    {row.hash.slice(0, 12)}
+                    {shots.has(row.hash) && row.hash !== candidate && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setBase(row.hash);
+                          setApproved(false);
+                        }}
+                      >
+                        Inspect previous reference
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  try {
+                    localStorage.removeItem(ledger);
+                    setHistory([]);
+                  } catch {
+                    setNotice("Cannot remove history.");
+                  }
+                }}
+              >
+                Clear reference history
+              </Button>
+            </details>
+          )}
           {overlay && saved !== base && (
             <Button
               variant="outline"
@@ -386,7 +465,7 @@ export function Comparison({
                   if (localStorage.getItem(key) !== saved) throw Error();
                   localStorage.setItem(key, base);
                   setSaved(base);
-                  setNotice("");
+                  record("saved", base);
                 } catch {
                   setNotice(
                     "Could not update the reference. Close and reopen the comparison.",
@@ -408,7 +487,7 @@ export function Comparison({
                   localStorage.removeItem(key);
                   setSaved(null);
                   setApproved(false);
-                  setNotice("");
+                  record("removed", saved);
                 } catch {
                   setNotice(
                     "Could not update the reference. Close and reopen the comparison.",

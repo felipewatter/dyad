@@ -97,8 +97,14 @@ it("remembers the reviewed commit only for its project, never auto-approves", ()
       (screen.getByLabelText("Reference commit") as HTMLSelectElement).value,
     ).toBe("third");
     expect(screen.queryByRole("slider")).toBeNull();
+    screen.getByText("Reference history · 1");
     fireEvent.click(screen.getByText("Forget saved reference"));
     screen.getByText(/No saved reference/);
+    screen.getByText("Reference history · 2");
+    fireEvent.click(screen.getAllByText("Inspect previous reference")[0]);
+    expect(screen.queryByRole("slider")).toBeNull();
+    fireEvent.click(screen.getByText("Clear reference history"));
+    expect(screen.queryByText(/Reference history/)).toBeNull();
     v.unmount();
   } finally {
     localStorage.clear();
