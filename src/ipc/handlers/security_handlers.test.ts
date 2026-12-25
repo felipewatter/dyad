@@ -91,6 +91,30 @@ describe("registerSecurityHandlers", () => {
     expect(harness.db.select().from(security_fix_chats).all()).toHaveLength(1);
   });
 
+  it("returns only historical counts scoped to one app and keeps missing evidence unknown", async () => {
+    const app = seedApp("reviewed");
+    const other = seedApp("other");
+    harness.db
+      .insert(messages)
+      .values({
+        chatId: seedChat(app),
+        role: "assistant",
+        content:
+          '<dyad-security-finding title="Private" level="medium">Details</dyad-security-finding>',
+      })
+      .run();
+    expect(await harness.invokeHandler("security:review-counts", app)).toEqual({
+      critical: 0,
+      high: 0,
+      medium: 1,
+      low: 0,
+      timestamp: expect.any(String),
+    });
+    expect(
+      await harness.invokeHandler("security:review-counts", other),
+    ).toBeNull();
+  });
+
   it("includes the existing fix chat in the latest security review", async () => {
     const appId = seedApp("app");
     const reviewChatId = seedChat(appId);

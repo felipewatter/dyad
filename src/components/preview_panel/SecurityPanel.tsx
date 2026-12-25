@@ -1,3 +1,4 @@
+import { ReviewHistory } from "./ReviewHistory";
 import { useAtomValue, useSetAtom } from "jotai";
 import { selectedAppIdAtom } from "@/atoms/appAtoms";
 import { isChatPanelHiddenAtom } from "@/atoms/viewAtoms";
@@ -292,6 +293,7 @@ function SecurityHeader({
           </Tooltip>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <ReviewHistory />
           <Tooltip>
             <TooltipTrigger
               render={

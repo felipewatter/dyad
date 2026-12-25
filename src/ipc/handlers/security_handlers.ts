@@ -11,7 +11,41 @@ import log from "electron-log";
 
 const logger = log.scope("security_handlers");
 
+async function latestFindings(appId: number) {
+  // Query for the most recent message with security findings
+  // Use database filtering instead of loading all data into memory
+  const result = await db
+    .select({
+      content: messages.content,
+      createdAt: messages.createdAt,
+      chatId: messages.chatId,
+    })
+    .from(messages)
+    .innerJoin(chats, eq(messages.chatId, chats.id))
+    .where(
+      and(
+        eq(chats.appId, appId),
+        eq(messages.role, "assistant"),
+        like(messages.content, "%<dyad-security-finding%"),
+      ),
+    )
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(1);
+
+  const message = result[0];
+  if (!message) return null;
+  const findings = parseSecurityFindings(message.content);
+  return findings.length ? { message, findings } : null;
+}
+
 export function registerSecurityHandlers() {
+  createTypedHandler(securityContracts.reviewCounts, async (_, appId) => {
+    const saved = await latestFindings(appId);
+    if (!saved) return null;
+    const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+    for (const finding of saved.findings) counts[finding.level]++;
+    return { ...counts, timestamp: saved.message.createdAt.toISOString() };
+  });
   createTypedHandler(
     securityContracts.getLatestSecurityReview,
     async (_, appId) => {
@@ -19,43 +53,13 @@ export function registerSecurityHandlers() {
         throw new DyadError("App ID is required", DyadErrorKind.Validation);
       }
 
-      // Query for the most recent message with security findings
-      // Use database filtering instead of loading all data into memory
-      const result = await db
-        .select({
-          content: messages.content,
-          createdAt: messages.createdAt,
-          chatId: messages.chatId,
-        })
-        .from(messages)
-        .innerJoin(chats, eq(messages.chatId, chats.id))
-        .where(
-          and(
-            eq(chats.appId, appId),
-            eq(messages.role, "assistant"),
-            like(messages.content, "%<dyad-security-finding%"),
-          ),
-        )
-        .orderBy(desc(messages.createdAt), desc(messages.id))
-        .limit(1);
-
-      if (result.length === 0) {
+      const saved = await latestFindings(appId);
+      if (!saved)
         throw new DyadError(
           "No security review found for this app",
           DyadErrorKind.NotFound,
         );
-      }
-
-      const message = result[0];
-      const findings = parseSecurityFindings(message.content);
-
-      if (findings.length === 0) {
-        throw new DyadError(
-          "No security review found for this app",
-          DyadErrorKind.NotFound,
-        );
-      }
-
+      const { message, findings } = saved;
       const existingFixChats = await db.query.security_fix_chats.findMany({
         where: and(
           eq(security_fix_chats.appId, appId),

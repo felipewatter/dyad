@@ -41,7 +41,20 @@ export type GetOrCreateSecurityFixChatInput = z.infer<
   typeof GetOrCreateSecurityFixChatInputSchema
 >;
 
+const ReviewCounts = z.object({
+  timestamp: z.string(),
+  critical: z.number(),
+  high: z.number(),
+  medium: z.number(),
+  low: z.number(),
+});
+export type ReviewCounts = z.infer<typeof ReviewCounts>;
 export const securityContracts = {
+  reviewCounts: defineContract({
+    channel: "security:review-counts",
+    input: z.number().int().positive(),
+    output: ReviewCounts.nullable(),
+  }),
   getLatestSecurityReview: defineContract({
     channel: "get-latest-security-review",
     input: z.number(), // appId
