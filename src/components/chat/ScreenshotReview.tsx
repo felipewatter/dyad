@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from "react";
+import { useRef, useState, type SyntheticEvent } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,7 +30,113 @@ export function ScreenshotReview({ shots }: { shots: Shots }) {
   );
 }
 
+const MAX_PIXELS = 4096 * 2160;
+export function pixelDiff(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+  if (
+    !a.length ||
+    a.length !== b.length ||
+    a.length % 4 ||
+    a.length > 4 * MAX_PIXELS
+  )
+    throw Error("Invalid image sizes");
+  let changed = 0;
+  const mask = new Uint8ClampedArray(a.length);
+  for (let i = 0; i < a.length; i += 4) {
+    if (
+      a[i] === b[i] &&
+      a[i + 1] === b[i + 1] &&
+      a[i + 2] === b[i + 2] &&
+      a[i + 3] === b[i + 3]
+    )
+      continue;
+    changed++;
+    mask[i] = 255;
+    mask[i + 1] = 85;
+    mask[i + 2] = 32;
+    mask[i + 3] = 255;
+  }
+  return { changed, mask };
+}
+
+function Diff({
+  images,
+}: {
+  images: { current: Array<HTMLImageElement | null> };
+}) {
+  const output = useRef<HTMLCanvasElement>(null);
+  const [summary, setSummary] = useState("");
+  function compare() {
+    const [a, b] = images.current;
+    const target = output.current;
+    if (!target || !a || !b) return;
+    target.hidden = true;
+    const w = a.naturalWidth,
+      h = a.naturalHeight;
+    if (
+      !a.complete ||
+      !b.complete ||
+      !w ||
+      !h ||
+      w !== b.naturalWidth ||
+      h !== b.naturalHeight ||
+      w * h > MAX_PIXELS ||
+      Math.max(w, h) > 8192
+    ) {
+      setSummary(
+        "Need two loaded images of equal size up to 8.85 MP and 8192 pixels per side.",
+      );
+      return;
+    }
+    try {
+      const source = document.createElement("canvas");
+      source.width = w;
+      source.height = h;
+      const ctx = source.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw Error("No canvas");
+      const read = (img: HTMLImageElement) => {
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, w, h).data;
+      };
+      const { changed, mask } = pixelDiff(read(a), read(b));
+      target.width = w;
+      target.height = h;
+      const view = target.getContext("2d");
+      if (!view) throw Error("No canvas");
+      view.putImageData(new ImageData(mask, w, h), 0, 0);
+      target.hidden = changed === 0;
+      setSummary(
+        changed +
+          " of " +
+          w * h +
+          " pixels differ (" +
+          ((100 * changed) / (w * h)).toFixed(3) +
+          "%). Orange marks exact differences. Review capture conditions before drawing conclusions.",
+      );
+    } catch {
+      setSummary("Pixel comparison unavailable. Use the manual comparison.");
+    }
+  }
+  return (
+    <div>
+      <Button type="button" variant="outline" onClick={compare}>
+        Highlight changed pixels
+      </Button>
+      <p role="status" className="text-sm">
+        {summary}
+      </p>
+      <canvas
+        ref={output}
+        hidden
+        className="w-full bg-neutral-900"
+        aria-label="Changed pixels"
+      />
+    </div>
+  );
+}
+
 export function Comparison({ shots }: { shots: Shots }) {
+  const images = useRef<Array<HTMLImageElement | null>>([]);
   const commits = [...shots.keys()];
   const [base, setBase] = useState(commits[1]);
   const [candidate, setCandidate] = useState(commits[0]);
@@ -62,6 +168,9 @@ export function Comparison({ shots }: { shots: Shots }) {
         }
       >
         <img
+          ref={(node) => {
+            images.current[reference ? 0 : 1] = node;
+          }}
           key={hash}
           alt={reference ? "Reference screenshot" : "Candidate screenshot"}
           className="w-full"
@@ -119,6 +228,7 @@ export function Comparison({ shots }: { shots: Shots }) {
           ? "Return to side by side"
           : "Use reference for this comparison"}
       </Button>
+      {overlay && <Diff images={images} />}
       {overlay && (
         <label>
           Reference on left · {split}%

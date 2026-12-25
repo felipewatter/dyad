@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { it, afterEach, expect } from "vitest";
-import { Comparison, ScreenshotReview } from "./ScreenshotReview";
+import { Comparison, ScreenshotReview, pixelDiff } from "./ScreenshotReview";
 const shots = new Map([
   ["new", "new.png"],
   ["old", "old.png"],
@@ -44,4 +44,35 @@ it("declines to overlay mismatched dimensions and missing images", () => {
   fireEvent.error(screen.getByAltText("Candidate screenshot"));
   screen.getByText("unavailable");
   expect(button.disabled).toBe(true);
+});
+
+it("marks exact color and alpha changes only and preserves the inputs", () => {
+  const a = new Uint8ClampedArray(12);
+  const b = a.slice();
+  b[4] = 1;
+  b[11] = 1;
+  const result = pixelDiff(a, b);
+  expect(result.changed).toBe(2);
+  expect([...result.mask]).toEqual([
+    0, 0, 0, 0, 255, 85, 32, 255, 255, 85, 32, 255,
+  ]);
+  expect(pixelDiff(a, a).changed).toBe(0);
+  expect(a.some(Boolean)).toBe(false);
+});
+it("rejects incomparable buffers", () => {
+  const a = new Uint8ClampedArray(4);
+  expect(() => pixelDiff(a, a.slice(1))).toThrow();
+  expect(() => pixelDiff(a.slice(1), a.slice(1))).toThrow();
+});
+it("clears the diff when changing the reference", () => {
+  render(<Comparison shots={shots} />);
+  load("Reference screenshot", 800);
+  load("Candidate screenshot", 800);
+  expect(screen.queryByText("Highlight changed pixels")).toBeNull();
+  fireEvent.click(screen.getByText("Use reference for this comparison"));
+  screen.getByText("Highlight changed pixels");
+  fireEvent.change(screen.getByLabelText("Reference commit"), {
+    target: { value: "third" },
+  });
+  expect(screen.queryByLabelText("Changed pixels")).toBeNull();
 });
