@@ -67,3 +67,17 @@ it("stores references only and rejects invalid scopes", () => {
     }).success,
   ).toBe(false);
 });
+import { affectedApps } from "./advisory_profiles";
+it("previews only the inheriting apps, respecting collection and app overrides", () => {
+  const apps = [
+    { id: 1, collectionId: 2 },
+    { id: 2, collectionId: 2 },
+    { id: 3, collectionId: null },
+  ];
+  const rules = { "app-1": null, "collection-2": null };
+  expect(affectedApps(apps, rules, "global", false)).toEqual([apps[2]]);
+  expect(affectedApps(apps, rules, "collection-2", false)).toEqual([apps[1]]);
+  expect(affectedApps(apps, rules, "collection-2", true)).toEqual([apps[1]]);
+  expect(affectedApps(apps, rules, "app-1", true)).toEqual([apps[0]]);
+  expect(affectedApps(apps, rules, "app-3", true)).toEqual([]);
+});

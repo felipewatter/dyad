@@ -25,6 +25,7 @@ it("previews before explicitly assigning a revision to just one app", async () =
     fireEvent.change(scope, { target: { value: "app-3" } });
     fireEvent.change(prompt, { target: { value: "1" } });
     screen.getByText("Use legible fonts");
+    screen.getByText("Apps in scope · 1");
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Apply to App · Sample"));
     await waitFor(() =>

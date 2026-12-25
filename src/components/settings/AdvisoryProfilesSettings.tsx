@@ -5,7 +5,11 @@ import { useAppCollections } from "@/hooks/useAppCollections";
 import { useLoadApps } from "@/hooks/useLoadApps";
 import { usePrompts } from "@/hooks/usePrompts";
 import { SETTING_IDS } from "@/lib/settingsSearchIndex";
-import { effectiveProfile, profileDigest } from "@/shared/advisory_profiles";
+import {
+  effectiveProfile,
+  profileDigest,
+  affectedApps,
+} from "@/shared/advisory_profiles";
 import { Button } from "../ui/button";
 
 export function AdvisoryProfilesSettings() {
@@ -46,6 +50,12 @@ export function AdvisoryProfilesSettings() {
       cancelled = true;
     };
   }, [active?.content]);
+  const affected = affectedApps(
+    apps,
+    assignments,
+    scope,
+    selection === "inherit",
+  );
   async function save() {
     setSaving(true);
     setError(false);
@@ -154,6 +164,20 @@ export function AdvisoryProfilesSettings() {
         <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-sm">
           {selected?.content ?? parentPrompt?.content ?? "Off"}
         </pre>
+      )}
+      {selection && (
+        <details className="rounded border p-2 text-sm">
+          <summary>Apps in scope · {affected.length}</summary>
+          <p>
+            Current apps only. More specific choices take precedence. Global or
+            collection preferences also apply to future apps in scope.
+          </p>
+          <ul>
+            {affected.map((a) => (
+              <li key={a.id}>{a.name}</li>
+            ))}
+          </ul>
+        </details>
       )}
       <Button
         disabled={

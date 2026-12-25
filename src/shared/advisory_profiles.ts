@@ -78,3 +78,24 @@ export async function applyProfile(
     prompt.content,
   ].join("\n");
 }
+
+// Only apps whose effective assignment can change belong in the preview.
+// Explicit opt-outs and narrower assignments still shadow broader choices.
+export function affectedApps<
+  T extends { id: number; collectionId?: number | null },
+>(
+  apps: T[],
+  assignments: AdvisoryProfiles["assignments"],
+  scope: string,
+  inherit: boolean,
+) {
+  const preview = { ...assignments };
+  if (inherit) delete preview[scope];
+  else preview[scope] = null;
+  return apps.filter((app) => {
+    const key = "app-" + app.id;
+    const before = effectiveProfile(assignments, key, app.collectionId);
+    const after = effectiveProfile(preview, key, app.collectionId);
+    return inherit ? before?.key === scope : after?.key === scope;
+  });
+}
