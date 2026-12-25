@@ -1,3 +1,4 @@
+import { trackProjectSpend } from "@/ipc/utils/project_spend";
 import { getAuxiliarySettings } from "@/lib/auxiliaryModel";
 import { streamText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
 import log from "electron-log";
@@ -132,7 +133,11 @@ export async function runExploreChatHistorySubagent({
   try {
     const streamResult = streamText({
       output: fastTextOutput(),
-      model: modelInfo.modelClient.model,
+      model: trackProjectSpend(modelInfo.modelClient.model, selectedModel, {
+        appId: ctx.appId,
+        chatId: ctx.chatId,
+        purpose: "history",
+      }),
       headers: getAiHeaders({
         builtinProviderId: modelInfo.modelClient.builtinProviderId,
       }),

@@ -1,3 +1,4 @@
+import { trackProjectSpend } from "@/ipc/utils/project_spend";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { shellExecutionGuidance } from "@/shared/shell_capability";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
@@ -1580,7 +1581,12 @@ export async function handleLocalAgentStream(
           stallWatchdog.setPhase("waiting for model response");
           const streamResult = streamText({
             output: fastTextOutput(),
-            model: modelClient.model,
+            model: trackProjectSpend(modelClient.model, selectedModel, {
+              appId: ctx.appId,
+              chatId: req.chatId,
+              turn: placeholderMessageId,
+              purpose: "agent",
+            }),
             headers: {
               ...getAiHeaders({
                 builtinProviderId: modelClient.builtinProviderId,

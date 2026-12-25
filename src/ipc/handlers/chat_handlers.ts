@@ -2,6 +2,7 @@ import {
   claudeStatus,
   listClaudeModels,
 } from "@/ipc/services/claude_code/runtime";
+import { spending } from "../services/project_spend";
 import { getClaudeUsageLimits } from "@/ipc/services/claude_code/usage_limits";
 import { db } from "../../db";
 import { agentThreads, chats, messages } from "../../db/schema";
@@ -124,6 +125,10 @@ async function mutateChatAfterDrainingStreams({
 }
 
 export function registerChatHandlers() {
+  createTypedHandler(
+    chatContracts.projectSpend,
+    async (_, { appId, request }) => spending.handle(appId, request),
+  );
   // Count only the cumulative counters on retained subagent threads.
   // messages.maxTokensUsed measures context pressure and cannot be summed.
   createTypedHandler(

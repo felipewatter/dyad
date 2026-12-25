@@ -1,3 +1,4 @@
+import { trackProjectSpend } from "@/ipc/utils/project_spend";
 import crypto from "node:crypto";
 import { stepCountIs, streamText, type ModelMessage, type ToolSet } from "ai";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
@@ -1804,7 +1805,11 @@ async function runModel(
   let streamError: unknown;
   const result = streamText({
     output: fastTextOutput(),
-    model: modelInfo.modelClient.model,
+    model: trackProjectSpend(
+      modelInfo.modelClient.model,
+      settings.selectedModel,
+      { appId: params.appId, chatId: params.chatId, purpose: "subagent" },
+    ),
     headers: getAiHeaders({
       builtinProviderId: modelInfo.modelClient.builtinProviderId,
     }),

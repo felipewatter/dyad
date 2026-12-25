@@ -1,3 +1,4 @@
+import { ProjectSpend } from "@/components/ProjectSpend";
 import { AppThreadUsage } from "@/components/AppThreadUsage";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { normalizePath } from "../../shared/normalizePath";
@@ -454,6 +455,7 @@ export default function AppDetailsPage() {
           </Button>
         </div>
 
+        <ProjectSpend key={"spend-" + selectedApp.id} appId={selectedApp.id} />
         <AppThreadUsage key={selectedApp.id} appId={selectedApp.id} />
         {/* Overflow Menu in top right */}
         <div className="absolute top-2 right-2">

@@ -1,3 +1,4 @@
+import { trackProjectSpend } from "@/ipc/utils/project_spend";
 import { getAuxiliarySettings } from "@/lib/auxiliaryModel";
 import { withReferencedAppRead } from "./referenced_app_read";
 import { streamText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
@@ -190,7 +191,11 @@ export async function runExploreCodeSubagent({
   try {
     const streamResult = streamText({
       output: fastTextOutput(),
-      model: modelInfo.modelClient.model,
+      model: trackProjectSpend(modelInfo.modelClient.model, selectedModel, {
+        appId: ctx.appId,
+        chatId: ctx.chatId,
+        purpose: "code",
+      }),
       headers: getAiHeaders({
         builtinProviderId: modelInfo.modelClient.builtinProviderId,
       }),

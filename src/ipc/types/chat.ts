@@ -1,3 +1,4 @@
+import { projectSpend, spendAction } from "@/shared/project_spend";
 import { z } from "zod";
 import { ClaudeCodeModelsSchema } from "../../shared/claude_code_models";
 import { ClaudeCodeUsageSchema } from "../../shared/claude_code_usage";
@@ -380,6 +381,14 @@ export type TokenCountResult = z.infer<typeof TokenCountResultSchema>;
 // =============================================================================
 
 export const chatContracts = {
+  projectSpend: defineContract({
+    channel: "chat:project-spend",
+    input: z.object({
+      appId: z.number().int().positive(),
+      request: spendAction,
+    }),
+    output: projectSpend.nullable(),
+  }),
   appThreadUsage: defineContract({
     channel: "chat:app-thread-usage",
     input: z.object({

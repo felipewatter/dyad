@@ -1,3 +1,4 @@
+import { trackProjectSpend } from "@/ipc/utils/project_spend";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
 import { DEFAULT_ENABLE_SUGGESTED_PROMPTS } from "@/shared/settings_defaults";
 import {
@@ -2955,7 +2956,12 @@ This conversation includes one or more image attachments. When the user uploads 
             maxOutputTokens: await getMaxTokens(settings.selectedModel),
             temperature: await getTemperature(settings.selectedModel),
             maxRetries: 2,
-            model: modelClient.model,
+            model: trackProjectSpend(modelClient.model, selectedModel, {
+              appId: updatedChat.app.id,
+              chatId: req.chatId,
+              turn: placeholderAssistantMessage.id,
+              purpose: "chat",
+            }),
             stopWhen: [stepCountIs(20), hasToolCall("edit-code")],
             // Avoids the SDK's O(n^2) per-chunk JSON.stringify of the full
             // accumulated text (see fastTextOutput). We read fullStream parts
