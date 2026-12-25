@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { promises as fsPromises } from "node:fs";
 import path from "node:path";
 import fsExtra from "fs-extra";
+import { withLock } from "./lock_utils";
 import { generateCuteAppName } from "../../lib/utils";
 import { normalizePath } from "../../../shared/normalizePath";
 
@@ -66,6 +67,27 @@ export async function copyDirectoryRecursive(
   }
 }
 
+function nextMigrationVersion(previous: string): string {
+  // Supabase CLI versions are UTC timestamps. Adding one as an integer
+  // could produce an invalid time at the end of a minute, day or year.
+  if (previous.length === 14) {
+    const iso = previous.replace(
+      /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,
+      "$1-$2-$3T$4:$5:$6Z",
+    );
+    const time = Date.parse(iso);
+    if (Number.isFinite(time) && time < Date.UTC(9999, 11, 31, 23, 59, 59)) {
+      return new Date(Math.max(Date.now(), time + 1000))
+        .toISOString()
+        .slice(0, 19)
+        .replace(/\D/g, "");
+    }
+  }
+  return (BigInt(previous) + 1n)
+    .toString()
+    .padStart(Math.max(4, previous.length), "0");
+}
+
 export async function writeMigrationFile(
   appPath: string,
   queryContent: string,
@@ -74,18 +96,6 @@ export async function writeMigrationFile(
   const migrationsDir = path.join(appPath, "supabase", "migrations");
   await fsExtra.ensureDir(migrationsDir);
 
-  const files = await fsExtra.readdir(migrationsDir);
-  const migrationNumbers = files
-    .map((file) => {
-      const match = file.match(/^(\d{4})_/);
-      return match ? parseInt(match[1], 10) : -1;
-    })
-    .filter((num) => num !== -1);
-
-  const nextMigrationNumber =
-    migrationNumbers.length > 0 ? Math.max(...migrationNumbers) + 1 : 0;
-  const paddedNumber = String(nextMigrationNumber).padStart(4, "0");
-
   let description = "migration";
   if (queryDescription) {
     description = queryDescription.toLowerCase().replace(/[\s\W-]+/g, "_");
@@ -93,11 +103,33 @@ export async function writeMigrationFile(
     description = generateCuteAppName().replace(/-/g, "_");
   }
 
-  const migrationFileName = `${paddedNumber}_${description}.sql`;
-  const migrationFilePath = path.join(migrationsDir, migrationFileName);
+  // Versions are shared by all descriptions in this directory.
+  const directory = await fsPromises.realpath(migrationsDir);
+  return withLock(`migration:${directory}`, async () => {
+    let latest: string | undefined;
+    for (const file of await fsPromises.readdir(directory)) {
+      const version = /^(\d+)_.*\.sql$/i.exec(file)?.[1];
+      if (version && (!latest || BigInt(version) > BigInt(latest))) {
+        latest = version;
+      }
+    }
 
-  await fsExtra.writeFile(migrationFilePath, queryContent);
-  return normalizePath(path.relative(appPath, migrationFilePath));
+    let version = latest ? nextMigrationVersion(latest) : "0000";
+    for (;;) {
+      const filePath = path.join(
+        migrationsDir,
+        `${version}_${description}.sql`,
+      );
+      try {
+        await fsPromises.writeFile(filePath, queryContent, { flag: "wx" });
+        return normalizePath(path.relative(appPath, filePath));
+      } catch (error) {
+        // Another process may have created the file since the directory scan.
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        version = nextMigrationVersion(version);
+      }
+    }
+  });
 }
 
 export async function fileExists(filePath: string) {
