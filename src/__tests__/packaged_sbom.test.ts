@@ -70,6 +70,17 @@ it.each(["linux", "macos", "macos-intel", "windows"])(
       const raw = readFileSync(join(dir, sbom.name), "utf8");
       expect(raw).not.toContain("private-value");
       expect(raw).not.toContain(dir);
+      const counts = Object.fromEntries(
+        JSON.parse(raw).metadata.properties.map(
+          ({ name, value }: { name: string; value: string }) => [name, value],
+        ),
+      );
+      expect(counts).toMatchObject({
+        "dyad:inventory:packages": "1",
+        "dyad:inventory:nativeFiles": "1",
+        "dyad:inventory:unreportedVersion": "0",
+        "dyad:inventory:unreportedLicense": "0",
+      });
       expect(raw).not.toContain("absent");
       expect(raw).toContain(artifact.sha256);
       expect(raw).toContain(provenance.source.commit);
@@ -160,6 +171,10 @@ it("resolves nested and hoisted runtime dependencies without leaking absent or d
       dependencies: { shared: "1" },
     });
     pkg("node_modules/child", "child", "1.0.0");
+    pkg("node_modules/extra", "extra", "private-version", {
+      license: "SEE LICENSE IN private-path",
+    });
+    pkg("node_modules/empty", "empty", "", {});
     pkg("node_modules/shared", "shared", "1.1.0");
     await finished(
       await asar.createPackage(source, join(resources, "app.asar")),
@@ -193,7 +208,7 @@ it("resolves nested and hoisted runtime dependencies without leaking absent or d
     expect(graph.get(parent)).toEqual([nested, shared].sort());
     expect(graph.get(nested)).toEqual([shared]);
     expect(JSON.stringify(result)).not.toMatch(
-      /no-dev|absent|missing-name|not\/valid/,
+      /no-dev|absent|missing-name|not\/valid|private-version|private-path/,
     );
     const properties = Object.fromEntries(
       result.metadata.properties.map((p: { name: string; value: string }) => [
@@ -202,6 +217,10 @@ it("resolves nested and hoisted runtime dependencies without leaking absent or d
       ]),
     );
     expect(properties).toMatchObject({
+      "dyad:inventory:packages": "6",
+      "dyad:inventory:nativeFiles": "0",
+      "dyad:inventory:unreportedVersion": "2",
+      "dyad:inventory:unreportedLicense": "6",
       "dyad:manifest-edges:declared": "8",
       "dyad:manifest-edges:resolved": "5",
       "dyad:manifest-edges:missingRuntime": "1",

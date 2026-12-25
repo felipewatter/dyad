@@ -47,6 +47,12 @@ function inventory(resources, provenance, electronVersion) {
     },
   ];
   const packages = new Map();
+  const metadataCounts = {
+    packages: 0,
+    unreportedVersion: 0,
+    unreportedLicense: 0,
+    nativeFiles: 0,
+  };
   const files = asar
     .listPackage(archive)
     .map((p) => p.replaceAll("\\", "/").replace(/^\//, ""))
@@ -92,6 +98,9 @@ function inventory(resources, provenance, electronVersion) {
       /^[a-z0-9.-]{1,60}$/i.test(pkg.license)
     )
       component.licenses = [{ license: { name: pkg.license } }];
+    metadataCounts.packages++;
+    if (!component.version) metadataCounts.unreportedVersion++;
+    if (!component.licenses) metadataCounts.unreportedLicense++;
     components.push(component);
     packages.set(file.slice(0, -"/package.json".length), {
       pkg,
@@ -109,6 +118,7 @@ function inventory(resources, provenance, electronVersion) {
         stat.isFile() &&
         /\.(node|dll|so(?:\.\d+)*|dylib|exe)$/i.test(name)
       ) {
+        metadataCounts.nativeFiles++;
         components.push({
           type: "file",
           name: /^[a-z0-9_.-]+$/i.test(name) ? name : "native-binary",
@@ -189,6 +199,9 @@ function inventory(resources, provenance, electronVersion) {
       },
       properties: [
         property("source", commit),
+        ...Object.entries(metadataCounts).map(([name, value]) =>
+          property("inventory:" + name, String(value)),
+        ),
         ...Object.entries(coverage).map(([name, value]) =>
           property("manifest-edges:" + name, String(value)),
         ),

@@ -37,3 +37,13 @@ take precedence for a duplicated name. The synthetic Electron edge is excluded.
 Resolution means a matching package path was found. It does not verify the
 declared version range. An unresolved declaration can refer to bundled code or
 a platform-specific package. Only counts are included for unresolved items.
+
+Use the `dyad:inventory:*` properties to review coverage before distribution.
+`packages` counts packaged npm manifests, including nested installations.
+`unreportedVersion` and `unreportedLicense` each count packages whose field
+is absent from the inventory. These groups may overlap. A complex license
+expression or a reference to a local file can also leave a field unreported.
+Consult the package notices when interpreting these counts. The application
+and the separate Electron entry are excluded. `nativeFiles` counts the native
+files identified under resources using the extension filter described by the
+generator. A zero count does not establish that an installer has no native code.
