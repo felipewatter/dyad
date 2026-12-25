@@ -47,3 +47,9 @@ Consult the package notices when interpreting these counts. The application
 and the separate Electron entry are excluded. `nativeFiles` counts the native
 files identified under resources using the extension filter described by the
 generator. A zero count does not establish that an installer has no native code.
+
+For opt-in verification, keep the exact local inventory files alongside the
+provenance manifests. Verification checks their digests, release version,
+platform and architecture, source revision, artifact bindings and dependency
+references. This is a release consistency check. Full CycloneDX schema
+validation and comparison with the distributed installers are still required.

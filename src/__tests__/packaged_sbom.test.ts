@@ -124,6 +124,41 @@ it.each(["linux", "macos", "macos-intel", "windows"])(
       expect(() =>
         verifyReleaseAssetProvenance(assets.slice(0, -1), dir, true),
       ).toThrow(/asset set/);
+      const original = { ...sbom };
+      for (const changed of [
+        {
+          ...report,
+          metadata: {
+            ...report.metadata,
+            component: { ...report.metadata.component, version: "9.9.9" },
+          },
+        },
+        { ...report, components: [...report.components, report.components[0]] },
+        {
+          ...report,
+          dependencies: [{ ref: "dyad", dependsOn: ["electron", "unknown"] }],
+        },
+        {
+          ...report,
+          metadata: {
+            ...report.metadata,
+            properties: report.metadata.properties.filter(
+              (p: { name: string }) => p.name !== "dyad:platform",
+            ),
+          },
+        },
+      ]) {
+        const body = JSON.stringify(changed);
+        writeFileSync(join(dir, sbom.name), body);
+        sbom.size = Buffer.byteLength(body);
+        sbom.sha256 = createHash("sha256").update(body).digest("hex");
+        expect(() =>
+          verifyReleaseAssetProvenance(publish(), dir, true),
+        ).toThrow(/Inventory does not match/);
+      }
+      Object.assign(sbom, original);
+      writeFileSync(join(dir, sbom.name), raw);
+      publish();
       assets[2].digest = "sha256:" + "b".repeat(64);
       expect(() => verifyReleaseAssetProvenance(assets, dir, true)).toThrow(
         /does not match/,

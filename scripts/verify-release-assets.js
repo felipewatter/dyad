@@ -27,6 +27,91 @@ function isProvenanceAsset(name) {
   );
 }
 
+// This checks the release-specific invariants separately from schema validation.
+function checkInventory(directory, platform, provenance) {
+  const fail = () => {
+    throw new Error(
+      "Inventory does not match release metadata for " + platform,
+    );
+  };
+  const architectures = new Map([
+    ["macos", "arm64"],
+    ["linux", "x64"],
+    ["macos-intel", "x64"],
+    ["windows", "x64"],
+  ]);
+  if (!architectures.has(platform)) fail();
+  const name = "dyad-" + platform + ".cdx.json";
+  const asset = provenance.artifacts.find((x) => x.name === name);
+  const bytes = fs.readFileSync(path.join(directory, name));
+  if (bytes.length !== asset.size || sha256(bytes) !== asset.sha256) fail();
+  const doc = JSON.parse(bytes.toString("utf8"));
+  if (
+    doc.bomFormat !== "CycloneDX" ||
+    doc.specVersion !== "1.6" ||
+    doc.metadata?.component?.name !== "dyad" ||
+    doc.metadata.component.version !== provenance.release.version ||
+    doc.metadata.component["bom-ref"] !== "dyad" ||
+    !Array.isArray(doc.components) ||
+    !Array.isArray(doc.dependencies) ||
+    !Array.isArray(doc.metadata.properties)
+  )
+    fail();
+  const props = new Map();
+  for (const p of doc.metadata.properties) {
+    if (
+      typeof p.name !== "string" ||
+      typeof p.value !== "string" ||
+      props.has(p.name)
+    )
+      fail();
+    props.set(p.name, p.value);
+  }
+  if (
+    !/^[a-f0-9]{40}$/.test(provenance.source?.commit) ||
+    props.get("dyad:source") !== provenance.source.commit ||
+    props.get("dyad:platform") !== platform ||
+    props.get("dyad:architecture") !== architectures.get(platform) ||
+    !/^[a-f0-9]{64}$/.test(props.get("dyad:asar-sha256"))
+  )
+    fail();
+  const artifacts = provenance.artifacts.filter((a) => a.name !== name);
+  if (
+    !artifacts.length ||
+    [...props.keys()].filter((k) => k.startsWith("dyad:artifact-sha256:"))
+      .length !== artifacts.length
+  )
+    fail();
+  for (const a of artifacts)
+    if (props.get("dyad:artifact-sha256:" + a.name) !== a.sha256) fail();
+  const refs = new Set(["dyad"]);
+  for (const component of doc.components) {
+    const ref = component["bom-ref"];
+    if (typeof ref !== "string" || !ref || refs.has(ref)) fail();
+    refs.add(ref);
+  }
+  const seen = new Set();
+  for (const edge of doc.dependencies) {
+    if (
+      !refs.has(edge.ref) ||
+      seen.has(edge.ref) ||
+      !Array.isArray(edge.dependsOn) ||
+      new Set(edge.dependsOn).size !== edge.dependsOn.length ||
+      edge.dependsOn.some((r) => r === edge.ref || !refs.has(r))
+    )
+      fail();
+    seen.add(edge.ref);
+  }
+  if (
+    !doc.components.some(
+      (c) => c["bom-ref"] === "electron" && c.name === "electron" && c.version,
+    ) ||
+    !doc.dependencies.some(
+      (e) => e.ref === "dyad" && e.dependsOn.includes("electron"),
+    )
+  )
+    fail();
+}
 function verifyReleaseAssetProvenance(
   assets,
   provenanceDirectory,
@@ -87,6 +172,7 @@ function verifyReleaseAssetProvenance(
         )
       )
         throw new Error("Missing platform SBOM for " + platform);
+      checkInventory(provenanceDirectory, platform, provenance);
     }
     for (const artifact of provenance.artifacts) {
       if (provenArtifacts.has(artifact.name)) {
