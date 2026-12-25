@@ -61,3 +61,17 @@ it("shows known and unknown provenance and filters without granting permissions"
   screen.getByText("write_file");
   expect(state.setConsent).not.toHaveBeenCalled();
 });
+const revokeReads = vi.hoisted(() => vi.fn());
+vi.mock("@/ipc/types", () => ({
+  ipc: { agent: { revokeTemporaryReads: revokeReads } },
+}));
+it("revokes temporary approvals independently of permanent preferences and reports errors", async () => {
+  revokeReads.mockRejectedValueOnce(Error()).mockResolvedValueOnce(undefined);
+  render(<AgentToolsSettings />);
+  fireEvent.click(screen.getByText("consentHistory.endReads"));
+  await screen.findByText("consentHistory.endError");
+  fireEvent.click(screen.getByText("consentHistory.endReads"));
+  await screen.findByText("consentHistory.ended");
+  expect(revokeReads).toHaveBeenCalledTimes(2);
+  expect(state.setConsent).not.toHaveBeenCalled();
+});

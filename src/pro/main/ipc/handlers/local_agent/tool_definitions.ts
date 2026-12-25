@@ -1016,7 +1016,7 @@ export function buildAgentToolSet(
               invocationCtx,
               (readCtx) => {
                 if (
-                  reused &&
+                  (reused || repeat?.requested()) &&
                   (!repeat?.valid() ||
                     getAgentToolConsent(tool.name) !== "ask" ||
                     readCtx.appPath !== invocationCtx.appPath)

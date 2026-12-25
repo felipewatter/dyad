@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "Revogar todas as permissões temporárias de leitura",
+    "endHelp": "Vale para todas as tarefas abertas. Leituras já realizadas e preferências salvas permanecem inalteradas.",
+    "ended": "Permissões temporárias revogadas.",
+    "endError": "Falha ao revogar. Interrompa a tarefa.",
     "settings": "Configurações",
     "approval": "Pedido de aprovação",
     "unknown": "Origem não registrada",

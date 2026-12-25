@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "Revocar todas las lecturas temporales",
+    "endHelp": "Afecta a todos los turnos abiertos. No cambia las lecturas realizadas ni las preferencias guardadas.",
+    "ended": "Permisos temporales revocados.",
+    "endError": "No se pudo revocar. Detén el turno.",
     "settings": "Configuración",
     "approval": "Solicitud de aprobación",
     "unknown": "Origen no registrado",

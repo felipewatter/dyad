@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "Revoke all temporary read approvals",
+    "endHelp": "Applies to all open turns. Completed reads and saved preferences are unchanged.",
+    "ended": "Temporary approvals revoked.",
+    "endError": "Could not revoke approvals. Stop the turn.",
     "settings": "Settings",
     "approval": "Approval prompt",
     "unknown": "Source not recorded",

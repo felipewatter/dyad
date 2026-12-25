@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "Tüm geçici okuma izinlerini iptal et",
+    "endHelp": "Tüm açık turlara uygulanır. Tamamlanan okumalar ve tercihler değişmez.",
+    "ended": "Geçici izinler iptal edildi.",
+    "endError": "İptal edilemedi. Turu durdurun.",
     "settings": "Ayarlar",
     "approval": "Onay istemi",
     "unknown": "Kaynak kaydedilmedi",

@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "撤销所有临时读取授权",
+    "endHelp": "适用于所有进行中的轮次。已完成的读取和已保存的偏好不变。",
+    "ended": "临时授权已撤销。",
+    "endError": "撤销失败。请停止当前轮次。",
     "settings": "设置",
     "approval": "批准请求",
     "unknown": "未记录来源",

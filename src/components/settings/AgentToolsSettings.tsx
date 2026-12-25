@@ -1,3 +1,4 @@
+import { ipc } from "@/ipc/types";
 import { useSettings } from "@/hooks/useSettings";
 import React, { useState } from "react";
 import {
@@ -21,6 +22,18 @@ export function AgentToolsSettings() {
   const { tools, isLoading, setConsent } = useAgentTools();
   const { t } = useTranslation("settings");
   const { settings, refreshSettings } = useSettings();
+  const [revoke, setRevoke] = useState<"idle" | "busy" | "done" | "failed">(
+    "idle",
+  );
+  async function endTemporary() {
+    setRevoke("busy");
+    try {
+      await ipc.agent.revokeTemporaryReads();
+      setRevoke("done");
+    } catch {
+      setRevoke("failed");
+    }
+  }
   const history = settings?.agentConsentHistory ?? [];
   const [search, setSearch] = useState("");
   const visible = history.filter((item) =>
@@ -66,6 +79,21 @@ export function AgentToolsSettings() {
         {t("agentPermissions.description")}
       </p>
 
+      <div className="text-sm space-y-1">
+        <button
+          type="button"
+          disabled={revoke === "busy"}
+          className="rounded border px-3 py-2"
+          onClick={() => void endTemporary()}
+        >
+          {t("consentHistory.endReads")}
+        </button>
+        <p className="text-muted-foreground">{t("consentHistory.endHelp")}</p>
+        {revoke === "done" && <p role="status">{t("consentHistory.ended")}</p>}
+        {revoke === "failed" && (
+          <p role="alert">{t("consentHistory.endError")}</p>
+        )}
+      </div>
       <details
         className="text-sm"
         onToggle={(event) => {

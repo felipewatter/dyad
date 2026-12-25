@@ -11,12 +11,20 @@ type Context = Pick<
   | "subagentPersona"
   | "abortSignal"
 >;
+// Rotate a process-local marker without retaining turns, paths or arguments.
+let generation = Symbol();
+export function revokeTurnReads() {
+  generation = Symbol();
+}
 const duration = 10 * 60_000;
 export function createTurnReads(
   clock = () => performance.now(),
   wall = Date.now,
 ) {
-  const entries = new Map<string, { start: number; at: number }>();
+  const entries = new Map<
+    string,
+    { start: number; at: number; generation: symbol }
+  >();
   return (ctx: Context, tool: string, input: unknown) => {
     if (
       ctx.subagentThreadId ||
@@ -56,14 +64,19 @@ export function createTurnReads(
       tool,
       args.path ?? null,
     ]);
+    const opened = generation;
+    let requested = false;
     return {
+      requested: () => requested,
       grant() {
-        if (!ctx.abortSignal?.aborted)
-          entries.set(key, { start: clock(), at: wall() });
+        requested = true;
+        if (!ctx.abortSignal?.aborted && opened === generation)
+          entries.set(key, { start: clock(), at: wall(), generation });
       },
       valid() {
         const entry = entries.get(key);
-        if (!entry) return false;
+        if (!entry || entry.generation !== generation || opened !== generation)
+          return false;
         const elapsed = clock() - entry.start;
         const age = wall() - entry.at;
         if (

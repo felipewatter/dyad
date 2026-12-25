@@ -34,9 +34,11 @@ import {
   projectSubagentThreadErrorForRenderer,
 } from "./subagents/subagent_failure_reporting";
 
+import { revokeTurnReads } from "./turn_reads";
 const logger = log.scope("agent_tool_handlers");
 const handle = createLoggedTypedHandler(logger);
 export function registerAgentToolHandlers() {
+  handle(agentContracts.revokeTemporaryReads, async () => revokeTurnReads());
   // Get list of available tools with their consent settings
   handle(agentContracts.getTools, async (): Promise<AgentTool[]> => {
     const consents = getAllAgentToolConsents();

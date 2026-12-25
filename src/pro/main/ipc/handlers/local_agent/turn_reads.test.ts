@@ -50,3 +50,23 @@ it("ends access on cancellation and excludes child agents, other tools and refer
   owner.abort();
   expect(op.valid()).toBe(false);
 });
+import { revokeTurnReads } from "./turn_reads";
+it("revokes already issued and pending reads, without disabling a fresh approval", () => {
+  const first = createTurnReads(),
+    second = createTurnReads();
+  const pending = first(ctx, "list_files", {})!,
+    other = second(ctx, "read_file", { path: "README.md" })!;
+  other.grant();
+  expect(other.valid()).toBe(true);
+  const waiting = second(ctx, "read_file", { path: "README.md" })!;
+  revokeTurnReads();
+  expect(other.valid()).toBe(false);
+  expect(waiting.valid()).toBe(false);
+  pending.grant();
+  expect(pending.requested()).toBe(true);
+  expect(pending.valid()).toBe(false);
+  const fresh = first(ctx, "list_files", {})!;
+  fresh.grant();
+  expect(fresh.valid()).toBe(true);
+  expect(pending.valid()).toBe(false);
+});

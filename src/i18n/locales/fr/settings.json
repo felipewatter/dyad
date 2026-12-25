@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "Révoquer toutes les lectures temporaires",
+    "endHelp": "Concerne tous les tours ouverts. Les lectures effectuées et les préférences restent inchangées.",
+    "ended": "Autorisations temporaires révoquées.",
+    "endError": "Échec de la révocation. Arrêtez le tour.",
     "settings": "Paramètres",
     "approval": "Demande d’approbation",
     "unknown": "Origine non enregistrée",

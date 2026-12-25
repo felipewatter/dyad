@@ -1,5 +1,9 @@
 {
   "consentHistory": {
+    "endReads": "모든 임시 읽기 승인 취소",
+    "endHelp": "열려 있는 모든 턴에 적용됩니다. 완료된 읽기와 저장된 설정은 유지됩니다.",
+    "ended": "임시 승인을 취소했습니다.",
+    "endError": "취소하지 못했습니다. 턴을 중지하세요.",
     "settings": "설정",
     "approval": "승인 요청",
     "unknown": "출처 미기록",
