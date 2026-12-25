@@ -130,3 +130,30 @@ it("supports selective v2 exports, rejects modified entries and imports only inc
     view.unmount();
   }
 });
+const transfer = vi.hoisted(() => vi.fn());
+vi.mock("@/ipc/types", () => ({
+  ipc: { settings: { transferProject: transfer } },
+}));
+vi.mock("@/hooks/useLoadApps", () => ({
+  useLoadApps: () => ({ apps: [{ id: 11, name: "Sample" }] }),
+}));
+it("requires an explicit source choice and keeps restore separate", async () => {
+  transfer.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const view = render(<DisplayTransfer />);
+  try {
+    fireEvent.click(screen.getByText("Transfer one project"));
+    const button = await screen.findByText("Review source export");
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Project to export"), {
+      target: { value: "11" },
+    });
+    fireEvent.click(button);
+    await screen.findByText("Cancelled.");
+    expect(transfer).toHaveBeenCalledWith({ appId: 11 });
+    fireEvent.click(screen.getByText("Restore source as a copy"));
+    await screen.findByText(/Transfer complete/);
+    expect(transfer).toHaveBeenLastCalledWith({ restore: true });
+  } finally {
+    view.unmount();
+  }
+});

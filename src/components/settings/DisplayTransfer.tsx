@@ -1,3 +1,5 @@
+import { ipc } from "@/ipc/types";
+import { useLoadApps } from "@/hooks/useLoadApps";
 import { useState } from "react";
 import { useSettings } from "@/hooks/useSettings";
 import {
@@ -37,6 +39,7 @@ export function DisplayTransfer() {
     after: Partial<DisplayPreferences>;
   }>();
   const [busy, setBusy] = useState(false);
+  const [projects, showProjects] = useState(false);
   const [status, setStatus] = useState("");
   if (!settings) return null;
   const current = displayPreferences(settings);
@@ -122,7 +125,7 @@ export function DisplayTransfer() {
   return (
     <details id={SETTING_IDS.displayTransfer} className="text-sm">
       <summary className="cursor-pointer font-medium">
-        Transfer display preferences
+        Transfer display preferences and project source
       </summary>
       <p className="my-2">
         Choose which display preferences to include. Each entry has a size and
@@ -238,6 +241,68 @@ export function DisplayTransfer() {
         </Button>
       )}
       <div role="status">{status}</div>
+      <details onToggle={(e) => showProjects(e.currentTarget.open)}>
+        <summary>Transfer one project</summary>
+        {projects && <SourceTransfer />}
+      </details>
     </details>
+  );
+}
+export function SourceTransfer() {
+  const { apps } = useLoadApps();
+  const [id, setId] = useState("");
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState("");
+  async function transfer(restore: boolean) {
+    setPending(true);
+    setStatus("");
+    try {
+      const done = await ipc.settings.transferProject(
+        restore ? { restore: true } : { appId: Number(id) },
+      );
+      setStatus(
+        done
+          ? "Transfer complete. The active project is unchanged."
+          : "Cancelled.",
+      );
+    } catch {
+      setStatus(
+        "Transfer stopped. Check the backup, permissions, free space and project activity.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <fieldset disabled={pending} className="space-y-2">
+      <p>
+        Source files only. Excludes Git history, common credentials, local
+        databases, dependencies and build output. Check for secrets in your code
+        before exporting. Copies are unencrypted. Restore creates a new folder
+        without running the project.
+      </p>
+      <label>
+        Project to export{" "}
+        <select value={id} onChange={(e) => setId(e.target.value)}>
+          <option value="">Select a project</option>
+          {apps.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button
+        size="sm"
+        disabled={!apps.some((a) => String(a.id) === id)}
+        onClick={() => void transfer(false)}
+      >
+        Review source export
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => void transfer(true)}>
+        Restore source as a copy
+      </Button>
+      <p role="status">{pending ? "Verifying project files…" : status}</p>
+    </fieldset>
   );
 }

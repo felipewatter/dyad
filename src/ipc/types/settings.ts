@@ -17,6 +17,14 @@ export const ProviderApiKeyValidationProviderSchema = z.enum([
  * These are the simplest endpoints - no complex input, just get/set operations.
  */
 export const settingsContracts = {
+  transferProject: defineContract({
+    channel: "settings:project-transfer",
+    input: z.union([
+      z.strictObject({ appId: z.number().int().positive() }),
+      z.strictObject({ restore: z.literal(true) }),
+    ]),
+    output: z.boolean(),
+  }),
   getCodexSubscriptionStatus: defineContract({
     channel: "codex-subscription:status",
     input: z.void(),

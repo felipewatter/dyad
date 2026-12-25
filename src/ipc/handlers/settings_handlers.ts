@@ -15,6 +15,9 @@ import {
 } from "../services/codex_subscription_auth";
 
 export function registerSettingsHandlers() {
+  createTypedHandler(settingsContracts.transferProject, async (_, input) =>
+    (await import("./project_transfer")).transferProject(input),
+  );
   createTypedHandler(
     settingsContracts.acknowledgeSubscriptionConnection,
     async () => acknowledgeSubscriptionConnection(),
