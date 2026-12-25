@@ -27,6 +27,7 @@ export class ProjectChecks {
     private readonly check: (
       project: Project,
       signal: AbortSignal,
+      startup: boolean,
     ) => Promise<Outcome>,
   ) {}
   request(
@@ -72,7 +73,7 @@ export class ProjectChecks {
       });
       this.started = true;
       this.active = new AbortController();
-      void this.drain(this.active.signal);
+      void this.drain(this.active.signal, action === "startup");
     }
     return {
       running: !!this.active,
@@ -80,7 +81,7 @@ export class ProjectChecks {
       canRetry: this.rows.some((r) => retryable.has(r.state)),
     };
   }
-  private async drain(signal: AbortSignal) {
+  private async drain(signal: AbortSignal, startup: boolean) {
     try {
       for (const row of this.rows) {
         if (row.state !== "waiting") continue;
@@ -93,8 +94,10 @@ export class ProjectChecks {
           const result = await this.check(
             row,
             AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+            startup,
           );
-          row.state = signal.aborted ? "cancelled" : result;
+          row.state =
+            signal.aborted && result !== "updated" ? "cancelled" : result;
           if (!retryable.has(row.state)) row.checkedAt = Date.now();
         } catch {
           row.state = signal.aborted ? "cancelled" : "unavailable";
@@ -113,6 +116,7 @@ export async function checkBranch(
   git: Git,
   matches: (url: string) => boolean,
   get: (suffix: string) => Promise<unknown>,
+  update?: { fetch: () => Promise<void>; allowed: () => boolean; apply: Git },
 ): Promise<Outcome> {
   const read = async (args: string[]) => {
     const result = await git(args);
@@ -174,5 +178,38 @@ export async function checkBranch(
   // The user can edit or switch the app while the provider responds.
   const changed = await guard();
   if (changed) return changed;
-  return (await read(["rev-parse", "HEAD"])) === local ? outcome : "busy";
+  if ((await read(["rev-parse", "HEAD"])) !== local) return "busy";
+  if (!update || outcome !== "behind") return outcome;
+  if (!update.allowed()) return "busy";
+  await update.fetch();
+  if (!update.allowed()) return "busy";
+  const latest = (await get(
+    "branches/" + encodeURIComponent(project.branch),
+  )) as { commit?: { sha?: string } };
+  if (
+    latest?.commit?.sha !== tip ||
+    (await git(["merge-base", "--is-ancestor", local, tip])).exitCode !== 0
+  )
+    return "busy";
+  const dirty = await guard();
+  if (dirty) return dirty;
+  if ((await read(["rev-parse", "HEAD"])) !== local || !update.allowed())
+    return "busy";
+  // Once started, let Git complete the guarded update even if the queue is cancelled.
+  const merged = await update.apply([
+    "-c",
+    "merge.autoStash=false",
+    "-c",
+    "submodule.recurse=false",
+    "merge",
+    "--ff-only",
+    "--no-autostash",
+    "--no-overwrite-ignore",
+    tip,
+  ]);
+  if (merged.exitCode !== 0) return "unavailable";
+  const after = await update.apply(["rev-parse", "HEAD"]);
+  return after.exitCode === 0 && after.stdout.trim() === tip
+    ? "updated"
+    : "unavailable";
 }

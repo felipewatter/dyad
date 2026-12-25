@@ -101,6 +101,34 @@ it("compares real histories without moving HEAD or touching untracked files", as
     expect(await check()).toBe("mismatch");
     run("checkout", "-q", "-B", app.branch);
     expect(await check()).toBe("behind");
+    const update = {
+      fetch: vi.fn(async () => {}),
+      allowed: () => true,
+      apply: read,
+    };
+    expect(
+      await checkBranch(app, read, () => true, get, {
+        ...update,
+        allowed: () => false,
+      }),
+    ).toBe("busy");
+    expect(update.fetch).not.toHaveBeenCalled();
+    expect(
+      await checkBranch(app, read, () => true, get, {
+        ...update,
+        fetch: async () => {
+          tip = base;
+        },
+      }),
+    ).toBe("busy");
+    expect(run("rev-parse", "HEAD")).toBe(base);
+    tip = next;
+    expect(await checkBranch(app, read, () => true, get, update)).toBe(
+      "updated",
+    );
+    expect(run("rev-parse", "HEAD")).toBe(next);
+    run("checkout", "-q", "--detach", base);
+    run("checkout", "-q", "-B", app.branch);
     commit("other");
     expect(await check()).toBe("diverged");
     tip = "a".repeat(40);

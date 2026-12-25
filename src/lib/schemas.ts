@@ -689,6 +689,16 @@ const BaseUserSettingsFields = {
   enableCodeExplorer: z.boolean().optional(),
   runTypeScriptForWholeProject: z.boolean().optional(),
   enableMultiWindow: z.boolean().optional(),
+  githubStartupFastForwards: z
+    .array(
+      z.object({
+        appId: z.number().int().positive(),
+        owner: z.string(),
+        repo: z.string(),
+        branch: z.string(),
+      }),
+    )
+    .optional(),
   skipGithubStartupAppIds: z.array(z.number().int().positive()).optional(),
   checkGithubUpdatesOnStartup: z.boolean().optional(),
   enableNeonBranchProtection: z.boolean().optional(),

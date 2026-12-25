@@ -1533,12 +1533,30 @@ const projectChecks = new ProjectChecks(
           ? [{ appId, name, owner, repo, branch: branch || "main" }]
           : [],
       ),
-  async (project, signal) => {
+  async (project, signal, startup) => {
     const { appId, owner, repo, branch } = project;
+    const opted = () => {
+      const s = readSettings();
+      return (
+        startup &&
+        s.checkGithubUpdatesOnStartup &&
+        !s.skipGithubStartupAppIds?.includes(appId) &&
+        s.githubStartupFastForwards?.some(
+          (r) =>
+            r.appId === appId &&
+            r.owner === owner &&
+            r.repo === repo &&
+            r.branch === branch,
+        )
+      );
+    };
+    const automatic = !!opted();
     const resources = [
       readAppResource("app-path"),
       readAppResource("metadata"),
-      readAppResource("repository"),
+      ...(automatic
+        ? ["repository" as const, "runtime" as const, "runtime-config" as const]
+        : [readAppResource("repository")]),
     ];
     if (appOperationCoordinator.isBusy(appId, resources)) return "busy";
     if (Date.now() < nextCheckAt) return "unavailable";
@@ -1568,6 +1586,9 @@ const projectChecks = new ProjectChecks(
         const expected = normalizeGitRemote(
           githubRemote({ owner, repo }).httpsUrl,
         );
+        const processes = automatic
+          ? await import("../utils/process_manager")
+          : undefined;
         return checkBranch(
           project,
           (args) =>
@@ -1606,6 +1627,24 @@ const projectChecks = new ProjectChecks(
             }
             return response.json();
           },
+          automatic
+            ? {
+                allowed: () =>
+                  !!opted() &&
+                  !signal.aborted &&
+                  !processes?.runningApps.has(appId) &&
+                  !isGitMergeInProgress({ path }) &&
+                  !isGitRebaseInProgress({ path }),
+                fetch: async () => {
+                  await gitFetch({
+                    path,
+                    remote: githubRemote({ owner, repo }).httpsUrl,
+                    auth: githubRemoteAuth(token),
+                  });
+                },
+                apply: (args) => execGit(args, path),
+              }
+            : undefined,
         );
       },
     );

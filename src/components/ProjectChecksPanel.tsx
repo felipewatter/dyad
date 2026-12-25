@@ -46,6 +46,7 @@ export function ProjectChecksPanel() {
     };
   }, [refresh]);
   const excluded = settings?.skipGithubStartupAppIds ?? [];
+  const automatic = settings?.githubStartupFastForwards ?? [];
   const rows = data?.rows ?? [];
   const done = rows.filter(
     (r) => r.state !== "waiting" && r.state !== "checking",
@@ -152,6 +153,50 @@ export function ProjectChecksPanel() {
               >
                 {t("checkOne")}
               </button>
+              <label className="block text-xs">
+                <input
+                  type="checkbox"
+                  disabled={
+                    !settings || data?.running || excluded.includes(r.appId)
+                  }
+                  checked={automatic.some(
+                    (a) =>
+                      a.appId === r.appId &&
+                      a.owner === r.owner &&
+                      a.repo === r.repo &&
+                      a.branch === r.branch,
+                  )}
+                  onChange={(e) => {
+                    const entries = automatic.filter(
+                      (a) => a.appId !== r.appId,
+                    );
+                    if (e.target.checked) {
+                      if (
+                        !window.confirm(
+                          t("approve") +
+                            "\n" +
+                            r.owner +
+                            "/" +
+                            r.repo +
+                            " · " +
+                            r.branch,
+                        )
+                      )
+                        return;
+                      entries.push({
+                        appId: r.appId,
+                        owner: r.owner,
+                        repo: r.repo,
+                        branch: r.branch,
+                      });
+                    }
+                    void updateSettings({
+                      githubStartupFastForwards: entries,
+                    }).catch(() => setError(true));
+                  }}
+                />
+                {t("automatic")}
+              </label>
               {r.state === "behind" && (
                 <Button
                   type="button"

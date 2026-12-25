@@ -39,7 +39,7 @@ it("shows the active project, keeps settings opt-in, and exposes cancellation an
     await screen.findByText("Store");
     screen.getByText("team/web · dev");
     expect(save).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "startup" }));
     expect(save).toHaveBeenCalledWith({ checkGithubUpdatesOnStartup: true });
     fireEvent.click(screen.getByText("cancel"));
     fireEvent.click(await screen.findByText("retry"));

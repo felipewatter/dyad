@@ -155,6 +155,7 @@ const CheckRow = z.object({
     "waiting",
     "checking",
     "current",
+    "updated",
     "behind",
     "ahead",
     "diverged",
