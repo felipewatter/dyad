@@ -1,3 +1,4 @@
+import { protectSource, unlockSource } from "./archive_protection";
 import { constants } from "node:fs";
 import {
   chmod,
@@ -109,7 +110,8 @@ function summarize(index: Index) {
   for (const item of index.entries) {
     const parts = item.path.split("/");
     check(parts.length <= 80);
-    if (index.kind === "source") check(parts[0] === "project");
+    if (index.kind === "source")
+      check(/^project(?:-[1-9]\d*)?$/.test(parts[0]));
     else if (parts[0] === "profile") {
       check(
         parts.length === 1 ||
@@ -150,6 +152,7 @@ export async function saveSet(
   kind: Kind,
   review: Review,
   finish?: Finish,
+  password?: string,
 ) {
   const dest = await directory(parent);
   const sources = new Map<string, string>();
@@ -217,6 +220,8 @@ export async function saveSet(
   check(Buffer.byteLength(json) <= maxManifest);
   if (!(await review(summary))) return null;
   await space(dest, summary.bytes);
+  const protection =
+    password !== undefined ? await protectSource(password) : undefined;
   return staging(dest, "backup", async (stage, final) => {
     const data = join(stage, "data");
     await mkdir(data, { mode: 0o700 });
@@ -227,16 +232,23 @@ export async function saveSet(
       const path = rest.join("/");
       check((await sourceFile(root, path)).size === item.bytes);
       const output = join(data, String(i));
+      if (protection) {
+        await protection.write(join(root, path), output, String(i));
+        check((await protection.read(output, String(i))) === item.digest);
+        continue;
+      }
       await copyFile(join(root, path), output, constants.COPYFILE_EXCL);
       await chmod(output, 0o600);
       check((await calculateFileChecksum(output)) === item.digest);
     }
     check(JSON.stringify(await scan()) === json);
-    await writeFile(join(stage, "projects.json"), json, {
+    const encoded = protection ? protection.encode(index) : json;
+    check(Buffer.byteLength(encoded) <= maxManifest);
+    await writeFile(join(stage, "projects.json"), encoded, {
       flag: "wx",
       mode: 0o600,
     });
-    await writeFile(join(stage, "projects.sha256"), hash(json), {
+    await writeFile(join(stage, "projects.sha256"), hash(encoded), {
       flag: "wx",
       mode: 0o600,
     });
@@ -249,6 +261,7 @@ export async function restoreSet(
   kind: Kind,
   review: Review,
   finish?: Finish,
+  password?: string,
 ) {
   const source = await directory(folder),
     dest = await directory(parent);
@@ -263,14 +276,18 @@ export async function restoreSet(
   check(
     hash(json) === (await readFile(join(source, "projects.sha256"), "utf8")),
   );
-  const index = schema.parse(JSON.parse(json));
+  const unlocked =
+    password !== undefined ? await unlockSource(json, password) : undefined;
+  const index = schema.parse(unlocked ? unlocked.index : JSON.parse(json));
   check(index.kind === kind);
   const summary = summarize(index);
   for (const [i, item] of index.entries.entries()) {
     if (item.digest === null) continue;
     check(
       (await sourceFile(data, String(i))).size === item.bytes &&
-        (await calculateFileChecksum(join(data, String(i)))) === item.digest,
+        (unlocked
+          ? await unlocked.protection.read(join(data, String(i)), String(i))
+          : await calculateFileChecksum(join(data, String(i)))) === item.digest,
     );
   }
   if (!(await review(summary))) return null;
@@ -283,7 +300,14 @@ export async function restoreSet(
         continue;
       }
       check((await sourceFile(data, String(i))).size === item.bytes);
-      await copyFile(join(data, String(i)), output, constants.COPYFILE_EXCL);
+      if (unlocked)
+        await unlocked.protection.read(
+          join(data, String(i)),
+          String(i),
+          output,
+        );
+      else
+        await copyFile(join(data, String(i)), output, constants.COPYFILE_EXCL);
       await chmod(output, item.executable ? 0o700 : 0o600);
       check((await calculateFileChecksum(output)) === item.digest);
     }

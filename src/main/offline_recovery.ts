@@ -140,18 +140,25 @@ export async function offlineRecovery(
       "Restore settings and database",
       "Back up workspace with projects",
       "Restore workspace with projects",
+      "Create encrypted workspace backup",
+      "Restore encrypted workspace backup",
     ],
     defaultId: 0,
     cancelId: 0,
   });
-  if (choice.response === 2 || choice.response === 3) {
+  if ([2, 3, 4, 5].includes(choice.response)) {
     const { workspaceDialog } = await import("./workspace_recovery");
     try {
-      await workspaceDialog(userData, dialog, choice.response === 3);
+      await workspaceDialog(
+        userData,
+        dialog,
+        choice.response === 3 || choice.response === 5,
+        choice.response >= 4,
+      );
     } catch {
       dialog.showErrorBox(
         "Workspace recovery stopped",
-        "Check free space, all registered folders and the selected backup. Linked worktrees, symbolic links, unsupported paths or changing files prevent a complete copy. The active profile was not replaced.",
+        "Check free space, registered folders, backup and separate key if encrypted. Linked worktrees, symbolic links, unsupported paths or changing files prevent a complete copy. The active profile was not replaced.",
       );
     }
     return;

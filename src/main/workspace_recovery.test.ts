@@ -198,3 +198,70 @@ it("stops on cancelled relocation or a duplicate source before writing anything"
   ).rejects.toThrow();
   expect(await readdir(dest)).toEqual([]);
 });
+
+it("opens encrypted workspace copies only with the separately generated key", async () => {
+  const keys = join(root, "keys");
+  await mkdir(keys);
+  const pick = vi.fn();
+  const message = vi.fn().mockResolvedValue({ response: 1 });
+  const error = vi.fn();
+  const dialog = {
+    showMessageBox: message,
+    showOpenDialog: pick,
+    showErrorBox: error,
+  } as unknown as Electron.Dialog;
+  const folders = (...paths: string[]) =>
+    paths.forEach((p) => pick.mockResolvedValueOnce({ filePaths: [p] }));
+  message.mockResolvedValueOnce({ response: 4 });
+  folders(dest, keys);
+  await offlineRecovery(user, dialog);
+  expect(error).not.toHaveBeenCalled();
+  const key = join(keys, (await readdir(keys))[0]);
+  const archive = join(dest, (await readdir(dest))[0], "backup");
+  expect(await readFile(join(archive, "projects.json"), "utf8")).not.toMatch(
+    /sqlite|escola|alunos/,
+  );
+  const bad = join(keys, "wrong.key");
+  await writeFile(bad, "f".repeat(64));
+  await rm(one, { recursive: true });
+  await rm(two, { recursive: true });
+  message.mockResolvedValueOnce({ response: 5 });
+  folders(archive, dest, bad);
+  await offlineRecovery(user, dialog);
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(await readdir(dest)).toHaveLength(1);
+  message.mockResolvedValueOnce({ response: 5 });
+  folders(archive, dest, key);
+  await offlineRecovery(user, dialog);
+  expect(error).toHaveBeenCalledTimes(1);
+  const restored = join(
+    dest,
+    (await readdir(dest)).find((n) => n.startsWith("dyad-restored-"))!,
+    "restored",
+  );
+  expect(await readFile(join(restored, "app-1", "alunos.ts"), "utf8")).toBe(
+    "uncommitted",
+  );
+  const db = new Database(join(restored, "profile", "sqlite.db"), {
+    readonly: true,
+  });
+  try {
+    expect(db.prepare("select body from messages").pluck().get()).toBe(
+      "History",
+    );
+  } finally {
+    db.close();
+  }
+}, 20000);
+it("refuses to save a recovery key inside the project or its backup", async () => {
+  for (const folder of [one, dest]) {
+    await expect(
+      createWorkspace(user, dest, yes, yes, undefined, {
+        folder,
+        value: "a".repeat(64),
+        name: "dyad-recovery-" + "0".repeat(36) + ".key",
+      }),
+    ).rejects.toThrow();
+  }
+  expect(await readdir(dest)).toHaveLength(0);
+});
