@@ -2080,6 +2080,33 @@ describe("saved hosted check preference", () => {
     const box = await screen.findByLabelText(/Require a local TypeScript/);
     expect((box as HTMLInputElement).checked).toBe(false);
   });
+  it("honors a requirement enabled in another window before review", async () => {
+    mount();
+    await screen.findByLabelText(/Require a fresh check/);
+    await waitFor(() =>
+      expect(button("Review and deploy").disabled).toBe(false),
+    );
+    localStorage.setItem(key, "required");
+    fireEvent.click(button("Review and deploy"));
+    await screen.findByText(/local check preference changed/);
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(h.dispatch).not.toHaveBeenCalled();
+  });
+  it("rechecks the preference before advancing after remote verification", async () => {
+    mount();
+    await screen.findByLabelText(/Require a fresh check/);
+    await waitFor(() =>
+      expect(button("Review and deploy").disabled).toBe(false),
+    );
+    h.verify.mockImplementationOnce(async () => {
+      localStorage.setItem(key, "required");
+    });
+    fireEvent.click(button("Review and deploy"));
+    await screen.findByText(/local check preference changed/);
+    expect(h.verify).toHaveBeenCalledTimes(1);
+    expect(h.dispatch).not.toHaveBeenCalled();
+    expect(h.migrate).not.toHaveBeenCalled();
+  });
   it("shows unreadable preferences and defaults to requiring a new check", async () => {
     localStorage.setItem(key, "bad");
     mount();

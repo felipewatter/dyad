@@ -927,6 +927,27 @@ async function cleanRevision(appId: number, expected?: string) {
   return commitHash;
 }
 
+// Another window can enable mandatory checks while the wizard is still open.
+// A previously unreadable preference continues to use the explicit dialog choice.
+function assertHostedPolicy(
+  appId: number,
+  checked: boolean,
+  preferenceUnavailable: boolean,
+) {
+  if (checked) return;
+  let current: string | null;
+  try {
+    current = localStorage.getItem("dyad:hosted-typecheck:v1:" + appId);
+  } catch {
+    current = "unavailable";
+  }
+  if (current === null || (preferenceUnavailable && current !== "required"))
+    return;
+  throw new Error(
+    "The local check preference changed or became unavailable. Reopen deployment and review the local check.",
+  );
+}
+
 function HostedDeploy({
   app,
   onBusyChange,
@@ -975,10 +996,13 @@ function HostedDeploy({
         if (!quality.data) throw new Error("Run the local check first.");
         await cleanRevision(app.id, quality.data);
       }
-      return ipc.github.verifyConnection({
+      assertHostedPolicy(app.id, required, policy.failed);
+      const result = await ipc.github.verifyConnection({
         appId: app.id,
         requirePushable: true,
       });
+      assertHostedPolicy(app.id, required, policy.failed);
+      return result;
     },
     onSuccess: () => setConfirmed(true),
   });
@@ -1125,6 +1149,7 @@ function HostedDeploy({
           <PushDeployment
             app={app}
             checkedRevision={required ? quality.data : undefined}
+            preferenceUnavailable={policy.failed}
             onBusyChange={onBusyChange}
           />
         )}
@@ -1137,7 +1162,9 @@ function PushDeployment({
   app,
   onBusyChange,
   checkedRevision,
+  preferenceUnavailable,
 }: {
+  preferenceUnavailable: boolean;
   checkedRevision?: string;
   app: App;
   onBusyChange: (busy: boolean) => void;
@@ -1150,6 +1177,7 @@ function PushDeployment({
   const [environmentWarning, setEnvironmentWarning] = useState<string>();
   const push = useMutation({
     mutationFn: async () => {
+      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
       if (checkedRevision) await cleanRevision(app.id, checkedRevision);
       if (!mounted.current) return;
       await ipc.github.verifyConnection({
@@ -1157,6 +1185,7 @@ function PushDeployment({
         requirePushable: true,
       });
       if (!mounted.current) return;
+      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
       if (app.vercelProjectId && app.neonProjectId) {
         setEnvironmentWarning(undefined);
         // Also repairs a project whose first guided setup was abandoned.
@@ -1170,11 +1199,13 @@ function PushDeployment({
         }
         setEnvironmentWarning(result.warning);
       }
+      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
       if (!checkedRevision && !(await commit())) return;
       await dismissBanner();
       if (!mounted.current) return;
       if (checkedRevision) await cleanRevision(app.id, checkedRevision);
       if (!mounted.current) return;
+      assertHostedPolicy(app.id, !!checkedRevision, preferenceUnavailable);
       const receipt = await github.dispatch({
         type: "OP_REQUESTED",
         op: { type: "push", mode: "normal", provider: "github" },
