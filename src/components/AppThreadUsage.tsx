@@ -1,3 +1,4 @@
+import { warningKey } from "./chat/usage_preflight";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ipc } from "@/ipc/types";
@@ -42,7 +43,14 @@ function ProjectWarning({
   days: number;
   data: Usage[];
 }) {
-  const key = "dyad:thread-warning:v1:" + appId + ":" + days;
+  const key = warningKey(appId, days);
+  const [ask, setAsk] = useState(() => {
+    try {
+      return localStorage.getItem(key + ":ask") === "1";
+    } catch {
+      return false;
+    }
+  });
   const valid = (v: string) =>
     /^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v));
   const [saved, setSaved] = useState<string | null>(() => {
@@ -62,8 +70,11 @@ function ProjectWarning({
   const total = recorded.reduce((s, r) => s + r.input + r.output, 0);
   function save(v: string) {
     try {
-      if (v === "") localStorage.removeItem(key);
-      else if (valid(v)) localStorage.setItem(key, v);
+      if (v === "") {
+        localStorage.removeItem(key + ":ask");
+        setAsk(false);
+        localStorage.removeItem(key);
+      } else if (valid(v)) localStorage.setItem(key, v);
       else return;
       setSaved(v);
       setDraft(v);
@@ -104,6 +115,26 @@ function ProjectWarning({
         <p role="alert">Project warning storage unavailable or invalid.</p>
       )}
       {saved && (
+        <label className="block">
+          <input
+            type="checkbox"
+            checked={ask}
+            onChange={(e) => {
+              try {
+                if (e.target.checked) localStorage.setItem(key + ":ask", "1");
+                else localStorage.removeItem(key + ":ask");
+                setAsk(e.target.checked);
+                setFailed(false);
+              } catch {
+                setFailed(true);
+              }
+            }}
+          />{" "}
+          Ask before sending or queuing a chat message when this threshold is
+          reached or counters are incomplete
+        </label>
+      )}
+      {saved && (
         <p role="status">
           All models · {recorded.length ? total.toLocaleString() : "Unknown"} /{" "}
           {Number(saved).toLocaleString()} reported tokens ·{" "}
@@ -114,8 +145,10 @@ function ProjectWarning({
               : total >= Number(saved) * 0.8
                 ? "Approaching project limit"
                 : "Below limit"}
-          . {missing && "Some usage is unknown. "}Advisory only. Requests
-          continue.
+          . {missing && "Some usage is unknown. "}
+          {ask
+            ? "Composer confirmation enabled. Automated calls continue."
+            : "Advisory only. Requests continue."}
         </p>
       )}
     </div>

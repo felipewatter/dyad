@@ -165,3 +165,37 @@ it("splits identical model rows by chat on request and filters the export", asyn
     usage.mockReset();
   }
 });
+
+import {
+  readLimits,
+  projectWarnings,
+  warningKey,
+} from "./chat/usage_preflight";
+it("checks only enabled windows of this project before submitting", async () => {
+  const key = warningKey(78, 7);
+  try {
+    localStorage.setItem(key, "230");
+    expect(readLimits(78)).toEqual([]);
+    localStorage.setItem(key + ":ask", "1");
+    expect(readLimits(79)).toEqual([]);
+    const limits = readLimits(78);
+    expect(await projectWarnings(limits, async () => [row])).toEqual([
+      "7d: 230 of 230 recorded subagent tokens.",
+    ]);
+    expect(
+      await projectWarnings(limits, async () => [{ ...row, input: 1 }]),
+    ).toEqual(["7d: Incomplete usage."]);
+    expect(
+      await projectWarnings(limits, async () => {
+        throw Error();
+      }),
+    ).toEqual(["7d: Usage unavailable."]);
+    expect(
+      await projectWarnings(limits, async () => [
+        { ...row, input: 1, missing: 0 },
+      ]),
+    ).toEqual([]);
+  } finally {
+    localStorage.clear();
+  }
+});

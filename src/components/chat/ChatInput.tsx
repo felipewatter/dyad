@@ -25,6 +25,7 @@ import {
   MicOff,
 } from "lucide-react";
 import type React from "react";
+import { projectWarnings, readLimits } from "./usage_preflight";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { getNpmPackagePageUrl } from "./npmPackageUrl";
@@ -545,6 +546,7 @@ export function ChatInput({ chatId }: { chatId?: number }) {
     [editingQueuedMessageId, removeQueuedMessage, resetEditingState],
   );
 
+  const checkingUsage = useRef(false);
   const handleSubmit = async () => {
     if (
       !hasComposerPayload ||
@@ -555,6 +557,43 @@ export function ChatInput({ chatId }: { chatId?: number }) {
       return;
     }
 
+    if (appId && !editingQueuedMessageId) {
+      if (checkingUsage.current) return;
+      checkingUsage.current = true;
+      try {
+        const limits = readLimits(appId);
+        if (limits.length) {
+          const warnings = await projectWarnings(limits, (days) =>
+            ipc.chat.appThreadUsage({ appId, days }),
+          );
+          if (
+            store.get(selectedAppIdAtom) !== appId ||
+            store.get(selectedChatIdAtom) !== chatId ||
+            (store.get(chatInputValuesByIdAtom).get(chatId) ?? "") !==
+              inputValue ||
+            JSON.stringify(limits) !== JSON.stringify(readLimits(appId))
+          )
+            return;
+          if (
+            warnings.length &&
+            !window.confirm(
+              warnings.join("\n") +
+                "\nSaved subagent usage only. Continue with this message?",
+            )
+          )
+            return;
+        }
+      } catch {
+        if (
+          !window.confirm(
+            "Could not verify project token preferences. Continue with this message?",
+          )
+        )
+          return;
+      } finally {
+        checkingUsage.current = false;
+      }
+    }
     const submittedAnnotations = chatAnnotations;
     const submittedAnnotationIds = new Set(
       submittedAnnotations.map((annotation) => annotation.id),
