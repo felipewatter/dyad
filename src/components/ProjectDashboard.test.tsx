@@ -41,6 +41,7 @@ vi.mock("react-i18next", () => ({
 }));
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.clearAllMocks();
 });
 it("filters by branch, favorites and collection and opens a local app without network checks", () => {
@@ -100,4 +101,34 @@ it("rejects snapshots from another team", async () => {
   fireEvent.click(screen.getByLabelText("check Vercel Beta"));
   await screen.findByText(/unknown · checked/);
   expect(screen.queryByText(/bbbbbbbbbb/)).toBeNull();
+});
+it("persists checks across remounts, flags stale data and clears locally", async () => {
+  verify.mockResolvedValue({ owner: "org", repo: "store", branch: "release" });
+  const view = render(<Portfolio close={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText("check GitHub Alpha"));
+  await screen.findByText(/matched/);
+  view.unmount();
+  const key = "dyad:portfolio:v1:1:GitHub";
+  const history = JSON.parse(localStorage.getItem(key)!);
+  history.values[0].at -= 86401000;
+  localStorage.setItem(key, JSON.stringify(history));
+  render(<Portfolio close={vi.fn()} />);
+  screen.getByText(/matched.*stale/);
+  expect(verify).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("clear"));
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(screen.queryByText(/matched/)).toBeNull();
+});
+it("ignores mismatched identities and malformed records", () => {
+  localStorage.setItem(
+    "dyad:portfolio:v1:1:GitHub",
+    JSON.stringify({
+      identity: "different",
+      values: [{ at: 1, status: "matched" }],
+    }),
+  );
+  localStorage.setItem("dyad:portfolio:v1:1:Vercel", "invalid");
+  render(<Portfolio close={vi.fn()} />);
+  expect(screen.queryByText(/matched/)).toBeNull();
+  expect(verify).not.toHaveBeenCalled();
 });

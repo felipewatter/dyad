@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "history": "Recent checks on this device",
+    "clear": "Clear history",
+    "stale": "Over 24 hours old",
+    "historyFailed": "History unavailable on this device",
     "title": "Project dashboard",
     "scope": "Check each connection on demand. A ready build does not confirm which version is live.",
     "search": "Project, repository or branch",

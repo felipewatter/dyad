@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { z } from "zod";
+import { useState, useEffect } from "react";
 import { LayoutDashboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLoadApps } from "@/hooks/useLoadApps";
@@ -155,6 +156,34 @@ export function Portfolio({ close }: { close: () => void }) {
   );
 }
 
+const time = z.number().int().nonnegative().max(8640000000000000);
+const entry = z
+  .object({
+    at: time,
+    status: z.enum(["matched", "production", "unknown"]),
+    createdAt: time.optional(),
+    sha: z
+      .string()
+      .regex(/^[a-f0-9]{7,64}$/i)
+      .optional(),
+  })
+  .strict();
+type Entry = z.infer<typeof entry>;
+function historyFor(key: string, identity: string): Entry[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw || raw.length > 8192) return [];
+    const saved = z
+      .object({ identity: z.string(), values: z.array(entry).max(5) })
+      .parse(JSON.parse(raw));
+    return saved.identity === identity
+      ? saved.values.filter((v) => v.at <= Date.now())
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function Provider({
   app,
   type,
@@ -164,15 +193,66 @@ function Provider({
 }) {
   const { t } = useTranslation("common", { keyPrefix: "portfolio" });
   const [pending, setPending] = useState(false);
-  const [snapshot, setSnapshot] = useState<{ at: number; label: string }>();
+
   const github = type === "GitHub";
   const branch = app.githubBranch || "main";
   const identity = github
     ? app.githubOrg + "/" + app.githubRepo + " · " + branch
     : app.vercelProjectName || app.vercelProjectId;
+  const key = "dyad:portfolio:v1:" + app.id + ":" + type;
+  const target = JSON.stringify(
+    github
+      ? [app.githubOrg, app.githubRepo, branch]
+      : [app.vercelProjectId, app.vercelTeamId],
+  );
+  const [history, setHistory] = useState(() => historyFor(key, target));
+  const [failed, setFailed] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const snapshot = history[0];
+  const staleAt = snapshot ? snapshot.at + 86400000 : 0;
+  useEffect(() => {
+    if (!staleAt || now >= staleAt) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, staleAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [staleAt, now]);
+  function save(values: Entry[]) {
+    setHistory(values);
+    setNow(Date.now());
+    try {
+      if (values.length)
+        localStorage.setItem(key, JSON.stringify({ identity: target, values }));
+      else localStorage.removeItem(key);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  function describe(v: Entry) {
+    const label =
+      v.status === "production" && v.createdAt !== undefined
+        ? [
+            t("production"),
+            new Date(v.createdAt).toLocaleString(),
+            v.sha?.slice(0, 10) ?? t("unknown"),
+          ].join(" · ")
+        : v.status === "matched"
+          ? t("matched")
+          : t("unknown");
+    return (
+      label +
+      " · " +
+      t("checked") +
+      " " +
+      new Date(v.at).toLocaleString() +
+      (now - v.at >= 86400000 ? " · " + t("stale") : "")
+    );
+  }
   async function check() {
     setPending(true);
-    let label = t("unknown");
+    let resultEntry: Entry = { at: Date.now(), status: "unknown" };
     try {
       if (github) {
         const result = await ipc.github.verifyConnection({
@@ -184,7 +264,7 @@ function Provider({
           result.repo === app.githubRepo &&
           result.branch === branch
         )
-          label = t("matched");
+          resultEntry.status = "matched";
       } else {
         const result = await ipc.vercel.productionSnapshot({ appId: app.id });
         if (
@@ -192,18 +272,19 @@ function Provider({
           result.projectId === app.vercelProjectId &&
           result.teamId === app.vercelTeamId
         ) {
-          label = [
-            t("production"),
-            new Date(result.createdAt).toLocaleString(),
-            result.sha?.slice(0, 10) ?? t("unknown"),
-          ].join(" · ");
+          resultEntry = entry.parse({
+            at: Date.now(),
+            status: "production",
+            createdAt: result.createdAt,
+            sha: result.sha ?? undefined,
+          });
         }
       }
     } catch {
       // A failed verification cannot distinguish an offline provider from
       // a different commit. Never infer a clean or deployed branch from it.
     } finally {
-      setSnapshot({ at: Date.now(), label });
+      save([{ ...resultEntry, at: Date.now() }, ...history].slice(0, 5));
       setPending(false);
     }
   }
@@ -215,13 +296,28 @@ function Provider({
           {pending
             ? t("checking")
             : snapshot
-              ? snapshot.label +
-                " · " +
-                t("checked") +
-                " " +
-                new Date(snapshot.at).toLocaleString()
+              ? describe(snapshot)
               : t("unchecked")}
         </div>
+        {history.length > 0 && (
+          <details className="text-xs">
+            <summary className="cursor-pointer">{t("history")}</summary>
+            <ul>
+              {history.slice(1).map((item, index) => (
+                <li key={index}>{describe(item)}</li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              disabled={pending}
+              className="underline"
+              onClick={() => save([])}
+            >
+              {t("clear")}
+            </button>
+          </details>
+        )}
+        {failed && <p role="status">{t("historyFailed")}</p>}
       </div>
       <Button
         size="sm"

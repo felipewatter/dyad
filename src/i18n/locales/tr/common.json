@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "history": "Bu cihazdaki son kontroller",
+    "clear": "Geçmişi temizle",
+    "stale": "24 saatten eski",
+    "historyFailed": "Bu cihazda geçmiş kullanılamıyor",
     "title": "Proje panosu",
     "scope": "Her bağlantıyı istediğinizde denetleyin. Hazır bir sürüm yayında olmayabilir.",
     "search": "Proje, depo veya dal",

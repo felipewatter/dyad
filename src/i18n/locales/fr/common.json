@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "history": "Vérifications récentes sur cet appareil",
+    "clear": "Effacer l’historique",
+    "stale": "Plus de 24 heures",
+    "historyFailed": "Historique indisponible sur cet appareil",
     "title": "Tableau des projets",
     "scope": "Vérifiez chaque connexion à la demande. Une version prête peut ne pas être en ligne.",
     "search": "Projet, dépôt ou branche",

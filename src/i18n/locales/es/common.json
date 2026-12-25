@@ -1,5 +1,9 @@
 {
   "portfolio": {
+    "history": "Consultas recientes en este dispositivo",
+    "clear": "Borrar historial",
+    "stale": "Hace más de 24 horas",
+    "historyFailed": "Historial no disponible en este dispositivo",
     "title": "Panel de proyectos",
     "scope": "Comprueba cada conexión a petición. Una compilación lista podría no estar activa.",
     "search": "Proyecto, repositorio o rama",
