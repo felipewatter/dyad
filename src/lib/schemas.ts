@@ -461,6 +461,8 @@ export const SmartContextModeSchema = z.enum([
 export type SmartContextMode = z.infer<typeof SmartContextModeSchema>;
 
 export const AgentToolConsentSchema = z.enum(["ask", "always", "never"]);
+export const CONSENT_HISTORY_LIMIT = 50;
+export const ConsentHistoryTool = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 export type AgentToolConsent = z.infer<typeof AgentToolConsentSchema>;
 
 // The kinds of TypeScript utility process the scheduler can run.
@@ -606,6 +608,18 @@ const BaseUserSettingsFields = {
   ////////////////////////////////
   selectedModel: LargeLanguageModelSchema,
   providerSettings: z.record(z.string(), ProviderSettingSchema),
+  agentConsentHistory: z
+    .array(
+      z.object({
+        tool: ConsentHistoryTool,
+        timestamp: z.number().int().nonnegative().max(8640000000000000),
+        from: AgentToolConsentSchema.nullable(),
+        to: AgentToolConsentSchema.nullable(),
+      }),
+    )
+    .max(CONSENT_HISTORY_LIMIT)
+    .optional()
+    .catch(undefined),
   agentToolConsents: z.record(z.string(), AgentToolConsentSchema).optional(),
   githubUser: GithubUserSchema.optional(),
   githubAccessToken: SecretSchema.optional(),

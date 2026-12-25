@@ -4,6 +4,8 @@ import { getUserDataPath } from "../paths/paths";
 import {
   LastKnownPerformanceSchema,
   SecretSchema,
+  CONSENT_HISTORY_LIMIT,
+  ConsentHistoryTool,
   StoredUserSettingsSchema,
   UserSettingsSchema,
   type UserSettings,
@@ -407,6 +409,28 @@ export function writeSettings(settings: Partial<UserSettings>): void {
     const filePath = getSettingsFilePath();
     const settingsForWrite = readSettingsForWrite(filePath);
     const newSettings = { ...settingsForWrite.settings, ...settings };
+    // Only derive history from persisted preference changes. A renderer may
+    // send a stale settings snapshot, including a stale history.
+    const previous = settingsForWrite.settings;
+    delete newSettings.agentConsentHistory;
+    const history = [...(previous.agentConsentHistory ?? [])];
+    if (Object.hasOwn(settings, "agentToolConsents")) {
+      const before = previous.agentToolConsents ?? {};
+      const after = newSettings.agentToolConsents ?? {};
+      const timestamp = Date.now();
+      for (const tool of new Set([
+        ...Object.keys(before),
+        ...Object.keys(after),
+      ])) {
+        if (!ConsentHistoryTool.safeParse(tool).success) continue;
+        const from = Object.hasOwn(before, tool) ? before[tool] : null;
+        const to = Object.hasOwn(after, tool) ? after[tool] : null;
+        if (from !== to) history.push({ tool, timestamp, from, to });
+      }
+    }
+    if (history.length)
+      newSettings.agentConsentHistory = history.slice(-CONSENT_HISTORY_LIMIT);
+
     // Decide which still-locked ciphertext secrets must survive this write, and
     // strip untouched ones out so the encryption pass below can't corrupt them.
     const preservedToReinject = reconcilePreservedSecrets(

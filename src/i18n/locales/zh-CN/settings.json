@@ -1,4 +1,10 @@
 {
+  "consentHistory": {
+    "title": "权限历史记录",
+    "help": "此设备上保存的工具偏好的最近 50 次更改。不含一次性决定。",
+    "empty": "暂无更改记录。",
+    "default": "默认"
+  },
   "title": "设置",
   "general": {
     "title": "常规设置",

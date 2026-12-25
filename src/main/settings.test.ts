@@ -846,6 +846,98 @@ describe("writeSettings", () => {
     vi.restoreAllMocks();
   });
 
+  describe("saved consent changes", () => {
+    const prior = {
+      tool: "read_file",
+      from: null,
+      to: "ask" as const,
+      timestamp: 1,
+    };
+    function save(
+      changes: Parameters<typeof writeSettings>[0],
+      history: unknown = [prior],
+    ) {
+      mockFs.existsSync.mockReturnValue(true);
+      mockFs.readFileSync.mockReturnValue(
+        JSON.stringify({
+          providerSettings: {},
+          selectedModel: { name: "gpt-4", provider: "openai" },
+          selectedTemplateId: "react",
+          agentToolConsents: { read_file: "ask", write_file: "never" },
+          agentConsentHistory: history,
+        }),
+      );
+      writeSettings(changes);
+      const call = mockFs.writeFileSync.mock.calls.find(([file]) =>
+        String(file).includes(".tmp-"),
+      );
+      return JSON.parse(String(call?.[1]));
+    }
+    it("records additions, changes and resets while ignoring incoming history", () => {
+      const saved = save({
+        agentToolConsents: { read_file: "never", list_files: "always" },
+        agentConsentHistory: [],
+      });
+      expect(saved.agentConsentHistory).toEqual([
+        prior,
+        {
+          tool: "read_file",
+          from: "ask",
+          to: "never",
+          timestamp: expect.any(Number),
+        },
+        {
+          tool: "write_file",
+          from: "never",
+          to: null,
+          timestamp: expect.any(Number),
+        },
+        {
+          tool: "list_files",
+          from: null,
+          to: "always",
+          timestamp: expect.any(Number),
+        },
+      ]);
+      expect(saved.agentToolConsents).toEqual({
+        read_file: "never",
+        list_files: "always",
+      });
+    });
+    it("ignores identical writes and unrelated keys", () => {
+      expect(
+        save({
+          agentToolConsents: {
+            read_file: "ask",
+            write_file: "never",
+            "https://example.org": "ask",
+          },
+        }).agentConsentHistory,
+      ).toEqual([prior]);
+    });
+    it("keeps only the most recent 50 entries", () => {
+      const saved = save(
+        { agentToolConsents: { read_file: "always", write_file: "never" } },
+        Array(50).fill(prior),
+      );
+      expect(saved.agentConsentHistory).toHaveLength(50);
+      expect(saved.agentConsentHistory[49].to).toBe("always");
+    });
+    it("discards malformed history without resetting preferences", () => {
+      const saved = save({ enableAutoUpdate: false }, [
+        { ...prior, tool: "invalid tool" },
+      ]);
+      expect(saved.agentToolConsents.write_file).toBe("never");
+      expect(saved.agentConsentHistory).toBeUndefined();
+    });
+    it("ignores a forged history on unrelated writes", () => {
+      expect(
+        save({ agentConsentHistory: [{ ...prior, tool: "write_file" }] })
+          .agentConsentHistory,
+      ).toEqual([prior]);
+    });
+  });
+
   it("falls back to defaults and shows a restore-docs toast when the existing settings file cannot be read", () => {
     notifyRendererErrorToastListenerReady(mockWebContents);
     mockFs.existsSync.mockReturnValue(true);

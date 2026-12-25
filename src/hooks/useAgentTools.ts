@@ -30,6 +30,7 @@ export function useAgentTools() {
       return ipc.agent.setConsent(params);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.settings.user });
       queryClient.invalidateQueries({ queryKey: queryKeys.agentTools.all });
     },
   });

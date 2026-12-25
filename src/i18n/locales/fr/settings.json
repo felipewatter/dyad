@@ -1,4 +1,10 @@
 {
+  "consentHistory": {
+    "title": "Historique des autorisations",
+    "help": "Les 50 dernières modifications des préférences des outils sur cet appareil. Les décisions ponctuelles sont exclues.",
+    "empty": "Aucune modification enregistrée.",
+    "default": "Par défaut"
+  },
   "title": "Paramètres",
   "general": {
     "title": "Paramètres généraux",

@@ -1,4 +1,10 @@
 {
+  "consentHistory": {
+    "title": "İzin geçmişi",
+    "help": "Bu cihazda kaydedilen araç tercihlerinde yapılan son 50 değişiklik. Tek seferlik kararlar hariçtir.",
+    "empty": "Kaydedilen değişiklik yok.",
+    "default": "Varsayılan"
+  },
   "title": "Ayarlar",
   "general": {
     "title": "Genel Ayarlar",

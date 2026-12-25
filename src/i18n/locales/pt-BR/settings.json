@@ -1,4 +1,10 @@
 {
+  "consentHistory": {
+    "title": "Histórico de permissões",
+    "help": "Últimas 50 alterações nas preferências de ferramentas salvas neste dispositivo. Decisões pontuais ficam de fora.",
+    "empty": "Nenhuma alteração registrada.",
+    "default": "Padrão"
+  },
   "title": "Configurações",
   "general": {
     "title": "Configurações Gerais",

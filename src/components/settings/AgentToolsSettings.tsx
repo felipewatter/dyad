@@ -1,3 +1,4 @@
+import { useSettings } from "@/hooks/useSettings";
 import React, { useState } from "react";
 import {
   Select,
@@ -19,6 +20,20 @@ import { useTranslation } from "react-i18next";
 export function AgentToolsSettings() {
   const { tools, isLoading, setConsent } = useAgentTools();
   const { t } = useTranslation("settings");
+  const { settings, refreshSettings } = useSettings();
+  const history = settings?.agentConsentHistory ?? [];
+  const label = (value: AgentToolConsent | null) => {
+    switch (value) {
+      case "always":
+        return t("agentPermissions.alwaysAllow");
+      case "never":
+        return t("agentPermissions.neverAllow");
+      case "ask":
+        return t("agentPermissions.ask");
+      case null:
+        return t("consentHistory.default");
+    }
+  };
   const [showAutoApproved, setShowAutoApproved] = useState(false);
 
   const handleConsentChange = (
@@ -47,6 +62,36 @@ export function AgentToolsSettings() {
         {t("agentPermissions.description")}
       </p>
 
+      <details
+        className="text-sm"
+        onToggle={(event) => {
+          if (event.currentTarget.open) void refreshSettings();
+        }}
+      >
+        <summary className="cursor-pointer font-medium">
+          {t("consentHistory.title")}
+        </summary>
+        <p className="my-2 text-muted-foreground">{t("consentHistory.help")}</p>
+        {history.length === 0 ? (
+          <p>{t("consentHistory.empty")}</p>
+        ) : (
+          <ol className="max-h-60 overflow-y-auto divide-y">
+            {[...history]
+              .reverse()
+              .map(({ tool, timestamp, from, to }, index) => (
+                <li key={index} className="py-1 break-words">
+                  <time
+                    dateTime={new Date(timestamp).toISOString()}
+                    className="block text-xs text-muted-foreground"
+                  >
+                    {new Date(timestamp).toLocaleString()}
+                  </time>
+                  <code>{tool}</code> · {label(from)} → {label(to)}
+                </li>
+              ))}
+          </ol>
+        )}
+      </details>
       {/* Requires approval tools */}
       <div className="space-y-2">
         {requiresApprovalTools.map((tool: AgentTool) => (
