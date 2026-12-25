@@ -65,6 +65,19 @@ export function reviewSummary(
     totals: coverage.available ? totals : null,
   };
 }
+export function compareReviews(current: ReviewCounts, previous?: ReviewCounts) {
+  if (
+    !previous ||
+    !(Date.parse(current.timestamp) > Date.parse(previous.timestamp))
+  )
+    return null;
+  return {
+    critical: current.critical - previous.critical,
+    high: current.high - previous.high,
+    medium: current.medium - previous.medium,
+    low: current.low - previous.low,
+  };
+}
 export function ReviewList() {
   const { apps, loading, error } = useLoadApps();
   const { collections } = useAppCollections();
@@ -74,6 +87,7 @@ export function ReviewList() {
   const [results, setResults] = useState<
     Record<number, ReviewCounts | null | "error">
   >({});
+  const [prior, setPrior] = useState<Record<number, ReviewCounts>>({});
   const generation = useRef(0);
   const visible = apps.filter(
     (a) => !scope || String(a.collectionId) === scope,
@@ -103,6 +117,11 @@ export function ReviewList() {
     const value = results[a.id];
     if (filter === "older" || filter === "unknown")
       return !!value && value !== "error" && ageGroup(value, asOf) === filter;
+    if (filter === "changed") {
+      const changes =
+        value && value !== "error" ? compareReviews(value, prior[a.id]) : null;
+      return changes && Object.values(changes).some((delta) => delta !== 0);
+    }
     if (filter === "missing") return value === null;
     if (filter === "failed") return value === "error";
     if (filter === "notLoaded") return value === undefined;
@@ -133,6 +152,9 @@ export function ReviewList() {
         value = "error";
       }
       if (id !== generation.current) return;
+      const last = results[appId];
+      if (last && last !== "error")
+        setPrior((old) => ({ ...old, [appId]: last }));
       setAsOf(Date.now());
       setResults((old) => ({ ...old, [appId]: value }));
     }
@@ -201,6 +223,7 @@ export function ReviewList() {
             <option value="priority">Saved critical or high</option>
             <option value="older">At least 30 days old</option>
             <option value="unknown">Unknown age</option>
+            <option value="changed">Counts changed since previous load</option>
             <option value="missing">No saved findings</option>
             <option value="failed">Failed to load</option>
             <option value="notLoaded">Not loaded yet</option>
@@ -222,6 +245,10 @@ export function ReviewList() {
       <ol className="max-h-[50vh] overflow-y-auto scrollbar-on-hover divide-y">
         {filtered.map((a) => {
           const result = results[a.id];
+          const changes =
+            result && result !== "error"
+              ? compareReviews(result, prior[a.id])
+              : null;
           return (
             <li key={a.id} className="py-2 text-sm">
               <div className="flex items-center justify-between">
@@ -246,6 +273,18 @@ export function ReviewList() {
                 "No saved findings available"
               ) : (
                 <>
+                  {changes && (
+                    <p>
+                      Change since previous load ·{" "}
+                      {Object.entries(changes)
+                        .map(
+                          ([key, value]) =>
+                            key + " " + (value > 0 ? "+" : "") + value,
+                        )
+                        .join(" · ")}
+                      . Totals alone cannot confirm individual fixes.
+                    </p>
+                  )}
                   <div>
                     {ageGroup(result, asOf) === "unknown"
                       ? "Date unavailable"

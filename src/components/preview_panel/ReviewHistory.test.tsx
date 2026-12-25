@@ -148,3 +148,33 @@ it("filters by age without changing selected totals or reading again", async () 
   screen.getByText(/2 critical/);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+import { compareReviews } from "./ReviewHistory";
+it("reports changes only for a newer saved review of the same app", async () => {
+  const a = {
+    timestamp: "2026-01-01",
+    critical: 0,
+    high: 3,
+    medium: 0,
+    low: 0,
+  };
+  const b = { ...a, timestamp: "2026-01-02", critical: 1, high: 2 };
+  expect(compareReviews(a, a)).toBeNull();
+  expect(compareReviews(a, b)).toBeNull();
+  expect(compareReviews(b, a)).toEqual({
+    critical: 1,
+    high: -1,
+    medium: 0,
+    low: 0,
+  });
+  read.mockResolvedValueOnce(a).mockResolvedValueOnce(b);
+  render(<ReviewList />);
+  fireEvent.click(screen.getByLabelText("Load A"));
+  await screen.findByText(/High 3/);
+  fireEvent.click(screen.getByLabelText("Load A"));
+  await screen.findByText(/critical \+1 · high -1/);
+  fireEvent.change(screen.getByLabelText("Show records"), {
+    target: { value: "changed" },
+  });
+  expect(screen.queryByText("B")).toBeNull();
+});
