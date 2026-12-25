@@ -118,3 +118,43 @@ it("flags a missing reference and refuses to overwrite another window's selectio
     localStorage.clear();
   }
 });
+it("marks excluded pixels in blue without hiding nearby differences", () => {
+  const a = new Uint8ClampedArray(24),
+    b = a.slice();
+  b[4] = 100;
+  b[20] = 3;
+  const zone = { left: 1, top: 0, width: 1, height: 2, reason: "Clock" };
+  const diff = pixelDiff(a, b, 3, zone);
+  expect(diff.changed).toBe(1);
+  expect(diff.ignored).toBe(2);
+  expect(Array.from(diff.mask.slice(4, 8))).toEqual([0, 140, 255, 210]);
+  expect(pixelDiff(a, b).changed).toBe(2);
+  for (const bad of [
+    { reason: " " },
+    { width: 3 },
+    { left: -1 },
+    { height: 3 },
+    { top: 0.5 },
+    { left: 0, width: 3 },
+  ])
+    expect(() => pixelDiff(a, b, 3, { ...zone, ...bad })).toThrow();
+});
+it("requires a reason and resets the region when changing images", () => {
+  render(<Comparison shots={shots} />);
+  load("Reference screenshot", 800);
+  load("Candidate screenshot", 800);
+  fireEvent.click(screen.getByText("Use reference for this comparison"));
+  fireEvent.click(screen.getByLabelText(/Mask a dynamic/));
+  const compare = screen.getByText(
+    "Highlight changed pixels",
+  ) as HTMLButtonElement;
+  expect(compare.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "Clock" },
+  });
+  expect(compare.disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText("Candidate commit"), {
+    target: { value: "third" },
+  });
+  expect(screen.queryByText("Reason")).toBeNull();
+});

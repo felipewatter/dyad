@@ -43,7 +43,19 @@ export function ScreenshotReview({
 }
 
 const MAX_PIXELS = 4096 * 2160;
-export function pixelDiff(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+type Zone = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  reason: string;
+};
+export function pixelDiff(
+  a: Uint8ClampedArray,
+  b: Uint8ClampedArray,
+  width?: number,
+  zone?: Zone,
+) {
   if (
     !a.length ||
     a.length !== b.length ||
@@ -51,9 +63,45 @@ export function pixelDiff(a: Uint8ClampedArray, b: Uint8ClampedArray) {
     a.length > 4 * MAX_PIXELS
   )
     throw Error("Invalid image sizes");
+  let ignored = 0;
+  if (zone) {
+    if (
+      !width ||
+      ![width, zone.left, zone.top, zone.width, zone.height].every(
+        Number.isSafeInteger,
+      ) ||
+      width < 1 ||
+      a.length % (width * 4) !== 0 ||
+      zone.left < 0 ||
+      zone.top < 0 ||
+      zone.width <= 0 ||
+      zone.height <= 0 ||
+      zone.left + zone.width > width ||
+      zone.top + zone.height > a.length / (4 * width) ||
+      zone.width * zone.height >= a.length / 4 ||
+      !zone.reason.trim()
+    )
+      throw Error("Invalid comparison mask");
+    ignored = zone.width * zone.height;
+  }
   let changed = 0;
   const mask = new Uint8ClampedArray(a.length);
   for (let i = 0; i < a.length; i += 4) {
+    if (zone && width) {
+      const x = (i / 4) % width,
+        y = Math.floor(i / (4 * width));
+      if (
+        x >= zone.left &&
+        x < zone.left + zone.width &&
+        y >= zone.top &&
+        y < zone.top + zone.height
+      ) {
+        mask[i + 1] = 140;
+        mask[i + 2] = 255;
+        mask[i + 3] = 210;
+        continue;
+      }
+    }
     if (
       a[i] === b[i] &&
       a[i + 1] === b[i + 1] &&
@@ -67,7 +115,7 @@ export function pixelDiff(a: Uint8ClampedArray, b: Uint8ClampedArray) {
     mask[i + 2] = 32;
     mask[i + 3] = 255;
   }
-  return { changed, mask };
+  return { changed, mask, ignored };
 }
 
 function Diff({
@@ -77,6 +125,12 @@ function Diff({
 }) {
   const output = useRef<HTMLCanvasElement>(null);
   const [summary, setSummary] = useState("");
+  const [zone, setZone] = useState<Zone>();
+  function edit(value?: Zone) {
+    setZone(value);
+    setSummary("");
+    if (output.current) output.current.hidden = true;
+  }
   function compare() {
     const [a, b] = images.current;
     const target = output.current;
@@ -110,28 +164,82 @@ function Diff({
         ctx.drawImage(img, 0, 0);
         return ctx.getImageData(0, 0, w, h).data;
       };
-      const { changed, mask } = pixelDiff(read(a), read(b));
+      const { changed, mask, ignored } = pixelDiff(read(a), read(b), w, zone);
+      const compared = w * h - ignored;
       target.width = w;
       target.height = h;
       const view = target.getContext("2d");
       if (!view) throw Error("No canvas");
       view.putImageData(new ImageData(mask, w, h), 0, 0);
-      target.hidden = changed === 0;
+      target.hidden = changed === 0 && !ignored;
       setSummary(
         changed +
           " of " +
-          w * h +
+          compared +
           " pixels differ (" +
-          ((100 * changed) / (w * h)).toFixed(3) +
-          "%). Orange marks exact differences. Review capture conditions before drawing conclusions.",
+          ((100 * changed) / compared).toFixed(3) +
+          "%). Orange marks exact differences. " +
+          (zone
+            ? "Blue excludes " + ignored + " pixels · " + zone.reason
+            : "Review capture conditions before drawing conclusions."),
       );
     } catch {
-      setSummary("Pixel comparison unavailable. Use the manual comparison.");
+      setSummary(
+        zone
+          ? "Check the mask bounds, reason and image access. Keep some pixels visible."
+          : "Pixel comparison unavailable. Use the manual comparison.",
+      );
     }
   }
   return (
     <div>
-      <Button type="button" variant="outline" onClick={compare}>
+      <label>
+        <input
+          type="checkbox"
+          checked={!!zone}
+          onChange={(e) =>
+            edit(
+              e.target.checked
+                ? { left: 0, top: 0, width: 1, height: 1, reason: "" }
+                : undefined,
+            )
+          }
+        />{" "}
+        Mask a dynamic region for this comparison
+      </label>
+      {zone && (
+        <div className="flex flex-wrap gap-2 text-sm">
+          {(["left", "top", "width", "height"] as const).map((key) => (
+            <label key={key}>
+              {key} (px){" "}
+              <input
+                type="number"
+                className="w-20 border"
+                min={key === "width" || key === "height" ? 1 : 0}
+                value={Number.isFinite(zone[key]) ? zone[key] : ""}
+                onChange={(e) =>
+                  edit({ ...zone, [key]: e.target.valueAsNumber })
+                }
+              />
+            </label>
+          ))}
+          <label>
+            Reason{" "}
+            <input
+              maxLength={100}
+              className="border"
+              value={zone.reason}
+              onChange={(e) => edit({ ...zone, reason: e.target.value })}
+            />
+          </label>
+        </div>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={!!zone && !zone.reason.trim()}
+        onClick={compare}
+      >
         Highlight changed pixels
       </Button>
       <p role="status" className="text-sm">
