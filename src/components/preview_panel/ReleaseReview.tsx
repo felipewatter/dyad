@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { z } from "zod";
 import { ipc } from "@/ipc/types";
 import { describeLinkedRemote } from "@/shared/linked_remote";
@@ -145,6 +145,7 @@ export function ReleaseReview({
       if (next)
         localStorage.setItem(key, JSON.stringify(reviewSchema.parse(next)));
       else localStorage.removeItem(key);
+      window.dispatchEvent(new Event("dyad-release-review-change"));
       setSaved(load(key, appId));
       setDraft(null);
       setWhen("");
@@ -286,6 +287,118 @@ export function ReleaseReview({
           <p role="status">{busy ? "Checking…" : message}</p>
         </fieldset>
       )}
+    </details>
+  );
+}
+
+export function ReleaseQueue({
+  apps,
+  openApp,
+}: {
+  apps: ReadonlyArray<{ id: number; name: string }>;
+  openApp: (id: number) => void;
+}) {
+  const [revision, setRevision] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const update = () => {
+      setRevision((value) => value + 1);
+      setNow(Date.now());
+    };
+    const remote = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith("dyad:release-review:v1:"))
+        update();
+    };
+    window.addEventListener("storage", remote);
+    window.addEventListener("dyad-release-review-change", update);
+    return () => {
+      window.removeEventListener("storage", remote);
+      window.removeEventListener("dyad-release-review-change", update);
+    };
+  }, []);
+  const list = useMemo(() => {
+    // Refresh only when the loaded app list or local schedules change.
+    const rows = apps
+      .flatMap((app) => {
+        const { review } = load("dyad:release-review:v1:" + app.id, app.id);
+        return review ? [{ app, review }] : [];
+      })
+      .sort(
+        (a, b) =>
+          Number(a.review.held) - Number(b.review.held) ||
+          a.review.due - b.review.due ||
+          a.app.id - b.app.id,
+      );
+    const counts = new Map<string, number>();
+    const target = ({ owner, repo, branch, project, team }: Candidate) =>
+      JSON.stringify([
+        owner.toLowerCase(),
+        repo.toLowerCase(),
+        branch,
+        project,
+        team,
+      ]);
+    for (const { review } of rows) {
+      const key = target(review.candidate);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return {
+      revision,
+      rows: rows.map((row) => ({
+        ...row,
+        shared: (counts.get(target(row.review.candidate)) ?? 0) > 1,
+      })),
+    };
+  }, [apps, revision]);
+  const next = list.rows.find(({ review }) => !review.held && review.due > now)
+    ?.review.due;
+  useEffect(() => {
+    if (!next) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.min(2147483647, Math.max(1, next - Date.now())),
+    );
+    return () => window.clearTimeout(timer);
+  }, [next, now]);
+  if (!list.rows.length) return null;
+  const due = list.rows.filter(
+    ({ review }) => !review.held && review.due <= now,
+  ).length;
+  return (
+    <details className="mx-2 rounded border p-2 text-xs">
+      <summary className="cursor-pointer font-medium">
+        Release reviews · {due} due of {list.rows.length}
+      </summary>
+      <p className="my-2">
+        Open a project and recheck in Publish. Nothing publishes automatically.
+      </p>
+      <ol className="max-h-64 divide-y overflow-y-auto scrollbar-on-hover">
+        {list.rows.map(({ app, review, shared }) => (
+          <li key={app.id}>
+            <button
+              type="button"
+              className="w-full py-2 text-left break-words hover:bg-accent"
+              onClick={() => openApp(app.id)}
+            >
+              <strong>{app.name}</strong> ·{" "}
+              {review.held
+                ? "On hold"
+                : review.due <= now
+                  ? "Due"
+                  : "Scheduled"}
+              <span className="block">
+                {new Date(review.due).toLocaleString()} ·{" "}
+                {review.candidate.sha.slice(0, 10)}
+              </span>
+              {shared && (
+                <span className="block">
+                  Shared target. Review both schedules before publishing.
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ol>
     </details>
   );
 }

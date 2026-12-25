@@ -1,3 +1,4 @@
+import { ReleaseQueue } from "./preview_panel/ReleaseReview";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Folder, PlusCircle, Search, Star } from "lucide-react";
 import { useAtomValue } from "jotai";
@@ -132,6 +133,9 @@ export function AppList({ show }: { show?: boolean }) {
               </Button>
             </div>
 
+            {!loading && !error && (
+              <ReleaseQueue apps={apps} openApp={openApp} />
+            )}
             {loading ? (
               <div className="py-2 px-4 text-sm text-gray-500">
                 Loading apps...

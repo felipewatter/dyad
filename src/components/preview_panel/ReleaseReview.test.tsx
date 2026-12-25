@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ReleaseReview } from "./ReleaseReview";
+import { ReleaseReview, ReleaseQueue } from "./ReleaseReview";
 const mocks = vi.hoisted(() => ({
   getApp: vi.fn(),
   getCurrentCommitHash: vi.fn(),
@@ -190,4 +190,47 @@ it("lets a disconnected project remove an existing reminder", async () => {
   expect(screen.queryByText("Check current version")).toBeNull();
   await click("Cancel review");
   await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+});
+it("lists active reminders by time, puts holds last and flags shared destinations without publishing", async () => {
+  const open = vi.fn();
+  show();
+  await schedule();
+  cleanup();
+  const data = JSON.parse(localStorage.getItem(key)!);
+  const apps = [
+    { id: 1, name: "Later" },
+    { id: 2, name: "Earlier" },
+    { id: 3, name: "Held" },
+    { id: 4, name: "Invalid" },
+  ];
+  for (const id of [2, 3])
+    localStorage.setItem(
+      "dyad:release-review:v1:" + id,
+      JSON.stringify({
+        ...data,
+        due: Date.now() - id,
+        held: id === 3,
+        candidate: { ...data.candidate, appId: id },
+      }),
+    );
+  localStorage.setItem("dyad:release-review:v1:4", JSON.stringify(data));
+  render(<ReleaseQueue apps={apps} openApp={open} />);
+  fireEvent.click(screen.getByText("Release reviews · 1 due of 3"));
+  expect(screen.getAllByText(/Shared target/)).toHaveLength(3);
+  expect(
+    screen
+      .getAllByRole("button")
+      .map((b) => b.querySelector("strong")?.textContent),
+  ).toEqual(["Earlier", "Later", "Held"]);
+  fireEvent.click(screen.getByText("Earlier"));
+  expect(open).toHaveBeenCalledWith(2);
+  expect(mocks.verifyConnection).toHaveBeenCalledTimes(2);
+});
+it("reflects local scheduling and cancellation without reloading", async () => {
+  render(<ReleaseQueue apps={[{ id: 1, name: "Demo" }]} openApp={vi.fn()} />);
+  show();
+  await schedule();
+  screen.getByText("Release reviews · 0 due of 1");
+  await click("Cancel review");
+  expect(screen.queryByText(/Release reviews/)).toBeNull();
 });
