@@ -4,7 +4,9 @@ const { app, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const [resources, root] = process.argv.slice(-2);
+const { DatabaseSync } = require("node:sqlite");
+const assert = require("node:assert/strict");
+const [resources, root, phase] = process.argv.slice(-3);
 app.setPath("userData", root);
 app.setPath("sessionData", root);
 let window;
@@ -12,18 +14,41 @@ app
   .whenReady()
   .then(async () => {
     const fixture = path.join(root, "Prévia local");
-    fs.mkdirSync(fixture);
-    fs.copyFileSync(
-      path.join(resources, "app.asar", "worker", "dyad-shim.js"),
-      path.join(fixture, "shim.js"),
-    );
-    fs.writeFileSync(
-      path.join(fixture, "app.html"),
-      '<!doctype html><script src="shim.js"></script><button onclick="history.pushState({}, &quot;&quot;, &quot;#next&quot;)">Next</button>',
-    );
-    fs.writeFileSync(
-      path.join(fixture, "index.html"),
-      `<!doctype html>
+    assert.equal(app.getPath("userData"), root);
+    const database = new DatabaseSync(path.join(root, "fixture.sqlite"), {
+      readOnly: phase === "reopen",
+    });
+    try {
+      if (phase === "create") {
+        database.exec(
+          "CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+        );
+        database
+          .prepare("INSERT INTO projects VALUES (1, ?)")
+          .run(path.basename(fixture));
+      } else {
+        assert.equal(phase, "reopen");
+        assert.equal(
+          database.prepare("SELECT name FROM projects WHERE id=1").get().name,
+          path.basename(fixture),
+        );
+      }
+    } finally {
+      database.close();
+    }
+    if (phase === "create") {
+      fs.mkdirSync(fixture, { mode: 0o700 });
+      fs.copyFileSync(
+        path.join(resources, "app.asar", "worker", "dyad-shim.js"),
+        path.join(fixture, "shim.js"),
+      );
+      fs.writeFileSync(
+        path.join(fixture, "app.html"),
+        '<!doctype html><script src="shim.js"></script><button onclick="history.pushState({}, &quot;&quot;, &quot;#next&quot;)">Next</button>',
+      );
+      fs.writeFileSync(
+        path.join(fixture, "index.html"),
+        `<!doctype html>
     <output id="state">waiting</output>
     <script>
       addEventListener("message", event=>{
@@ -33,7 +58,9 @@ app
       });
     </script>
     <iframe title="Preview" src="app.html"></iframe>`,
-    );
+      );
+    }
+    assert.equal(fs.statSync(fixture).mode & 0o077, 0);
     window = new BrowserWindow({
       show: false,
       webPreferences: {

@@ -47,29 +47,32 @@ test("Linux preview relays initial load and navigation from a packaged shim", as
   const build = parseElectronApp(findLatestBuild());
   const root = await mkdtemp(path.join(tmpdir(), "dyad-linux-preview-"));
   try {
-    const application = await _electron.launch({
-      args: [
-        ...(!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY
-          ? ["--ozone-platform=headless", "--disable-gpu"]
-          : []),
-        path.resolve("e2e-tests/helpers/linux-preview-probe.cjs"),
-        build.resourcesDir,
-        root,
-      ],
-      timeout: 20000,
-    });
-    try {
-      const page = await application.firstWindow({ timeout: 15000 });
-      await expect(page.locator("output")).toHaveText("ready");
-      await page
-        .frameLocator("iframe")
-        .getByRole("button", { name: "Next" })
-        .dispatchEvent("click");
-      await expect(page.locator("output")).toHaveText("navigated");
-      await page.reload();
-      await expect(page.locator("output")).toHaveText("ready");
-    } finally {
-      await application.close();
+    for (const phase of ["create", "reopen"]) {
+      const application = await _electron.launch({
+        args: [
+          ...(!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY
+            ? ["--ozone-platform=headless", "--disable-gpu"]
+            : []),
+          path.resolve("e2e-tests/helpers/linux-preview-probe.cjs"),
+          build.resourcesDir,
+          root,
+          phase,
+        ],
+        timeout: 20000,
+      });
+      try {
+        const page = await application.firstWindow({ timeout: 15000 });
+        await expect(page.locator("output")).toHaveText("ready");
+        await page
+          .frameLocator("iframe")
+          .getByRole("button", { name: "Next" })
+          .dispatchEvent("click");
+        await expect(page.locator("output")).toHaveText("navigated");
+        await page.reload();
+        await expect(page.locator("output")).toHaveText("ready");
+      } finally {
+        await application.close();
+      }
     }
   } finally {
     await rm(root, { recursive: true, force: true });
