@@ -164,3 +164,31 @@ it("never resurrects a cancelled approval", async () => {
   await expect(replace(old.id)).rejects.toThrow();
   expect(await status()).toBe("cancelled");
 });
+
+it("requires fresh approval for the original candidate after restart", async () => {
+  const job = (await arm())!;
+  q = new ReleaseScheduler(deps);
+  const resume = () =>
+    q.handle({ appId: 1, action: "resume", id: job.id, due: 2000 });
+  deps.inspect.mockResolvedValueOnce({ ...target, sha: "e".repeat(40) });
+  await expect(resume()).rejects.toThrow();
+  deps.inspect.mockResolvedValueOnce({ ...target, team: "other" });
+  await expect(resume()).rejects.toThrow();
+  expect(deps.approve).toHaveBeenCalledTimes(1);
+  deps.approve.mockResolvedValueOnce(false);
+  expect((await resume())?.status).toBe("held");
+  const renewed = await resume();
+  expect(renewed?.id).not.toBe(job.id);
+  expect(deps.approve).toHaveBeenCalledTimes(3);
+  now = 2000;
+  await q.tick();
+  expect(deps.send).toHaveBeenCalledExactlyOnceWith(target);
+});
+it("holds the selected version without submitting it", async () => {
+  const job = (await arm())!;
+  await q.handle({ appId: 1, action: "hold", id: job.id });
+  now = 1000;
+  await q.tick();
+  expect(deps.send).not.toHaveBeenCalled();
+  expect(await status(new ReleaseScheduler(deps))).toBe("held");
+});

@@ -171,10 +171,21 @@ export const publishRequest = z.discriminatedUnion("action", [
     id: z.string().uuid(),
     due: z.number().int().positive(),
   }),
+  z.object({
+    action: z.literal("resume"),
+    appId,
+    id: z.string().uuid(),
+    due: z.number().int().positive(),
+  }),
+  z.object({ action: z.literal("hold"), appId, id: z.string().uuid() }),
   z.object({ action: z.literal("status"), appId }),
   z.object({ action: z.literal("cancel"), appId, id: z.string().uuid() }),
 ]);
 export const publishRecord = z.object({
+  binding: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   id: z.string().uuid(),
   due: z.number().int(),
   sha: z.string().regex(/^[a-f0-9]{40}$/),

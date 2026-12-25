@@ -89,7 +89,7 @@ export class ReleaseScheduler {
     const { appId } = request;
     if (request.action === "status") return this.status(appId);
     const active = this.jobs.get(appId);
-    if (request.action === "cancel") {
+    if (request.action === "cancel" || request.action === "hold") {
       if (
         !active ||
         active.record.id !== request.id ||
@@ -97,7 +97,7 @@ export class ReleaseScheduler {
       )
         unavailable();
       this.jobs.delete(appId);
-      active.record.status = "cancelled";
+      active.record.status = request.action === "hold" ? "held" : "cancelled";
       this.save(appId, active.record);
       return { ...active.record };
     }
@@ -114,6 +114,15 @@ export class ReleaseScheduler {
       )
         unavailable();
     } else if (active) unavailable();
+    const previous = request.action === "resume" ? this.status(appId) : null;
+    if (
+      request.action === "resume" &&
+      (!previous ||
+        previous.id !== request.id ||
+        previous.status !== "held" ||
+        !previous.binding)
+    )
+      unavailable();
     this.scheduling.add(appId);
     const holdExpired = () => {
       if (
@@ -128,6 +137,14 @@ export class ReleaseScheduler {
     };
     try {
       const target = await this.deps.inspect(appId);
+      const binding = createHash("sha256")
+        .update(JSON.stringify(target))
+        .digest("hex");
+      if (
+        previous &&
+        (previous.binding !== binding || previous.sha !== target.sha)
+      )
+        unavailable();
       // A replacement may move the time or revision, never the destination.
       if (
         target.appId !== appId ||
@@ -146,6 +163,7 @@ export class ReleaseScheduler {
       )
         unavailable();
       const blocked = () =>
+        (previous !== null && this.status(appId)?.id !== previous.id) ||
         this.jobs.get(appId) !== active ||
         !validTime() ||
         existsSync(this.receipt(target)) ||
@@ -166,6 +184,7 @@ export class ReleaseScheduler {
       if (blocked()) unavailable();
       const record: PublishRecord = {
         id: randomUUID(),
+        binding,
         due,
         sha: target.sha,
         project: target.name,

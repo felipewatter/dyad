@@ -46,22 +46,35 @@ export function ScheduledPublish({
       clearInterval(timer);
     };
   }, [appId, busy, active]);
-  async function change(cancel: boolean) {
+  async function change(cancel: boolean, mode?: "hold" | "resume") {
     setBusy(true);
     setError(false);
     try {
       setJob(
         await ipc.vercel.scheduledPublish(
-          cancel && job
-            ? { appId, action: "cancel", id: job.id }
-            : job?.status === "queued"
+          mode === "hold" && job
+            ? { action: "hold", appId, id: job.id }
+            : mode === "resume" && job
               ? {
+                  action: "resume",
                   appId,
-                  action: "replace",
                   id: job.id,
                   due: new Date(time).getTime(),
                 }
-              : { appId, action: "schedule", due: new Date(time).getTime() },
+              : cancel && job
+                ? { appId, action: "cancel", id: job.id }
+                : job?.status === "queued"
+                  ? {
+                      appId,
+                      action: "replace",
+                      id: job.id,
+                      due: new Date(time).getTime(),
+                    }
+                  : {
+                      appId,
+                      action: "schedule",
+                      due: new Date(time).getTime(),
+                    },
         ),
       );
     } catch {
@@ -95,6 +108,22 @@ export function ScheduledPublish({
           Cancel automatic release
         </Button>
       )}
+      {job?.status === "queued" && (
+        <Button
+          disabled={busy}
+          variant="outline"
+          onClick={() => void change(false, "hold")}
+        >
+          Hold automatic release
+        </Button>
+      )}
+      {job?.status === "held" && job.binding && linked && (
+        <p>
+          Choose a new time below. Resume requires the same verified version and
+          destination plus new approval. Schedule a separate release if either
+          changed.
+        </p>
+      )}
       {linked && (!active || job?.status === "queued") && (
         <>
           {job?.status === "queued" && (
@@ -113,6 +142,15 @@ export function ScheduledPublish({
               onChange={(e) => setTime(e.target.value)}
             />
           </label>
+          {job?.status === "held" && job.binding && (
+            <Button
+              variant="outline"
+              disabled={!time || busy}
+              onClick={() => void change(false, "resume")}
+            >
+              Recheck and resume held version
+            </Button>
+          )}
           <Button
             variant="outline"
             disabled={!time || busy}

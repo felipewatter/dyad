@@ -234,3 +234,15 @@ it("reflects local scheduling and cancellation without reloading", async () => {
   await click("Cancel review");
   expect(screen.queryByText(/Release reviews/)).toBeNull();
 });
+
+import { nextReviewTime } from "./ReleaseReview";
+it("advances missed reviews once while preserving local clock time", () => {
+  const start = new Date(2026, 0, 1, 13, 30).getTime();
+  const now = new Date(2026, 0, 10, 14, 30).getTime();
+  expect(nextReviewTime(start, "daily", now)).toBe(
+    new Date(2026, 0, 11, 13, 30).getTime(),
+  );
+  expect(nextReviewTime(start, "weekly", now)).toBe(
+    new Date(2026, 0, 15, 13, 30).getTime(),
+  );
+});

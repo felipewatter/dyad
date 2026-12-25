@@ -4,6 +4,20 @@ import { ipc } from "@/ipc/types";
 import { describeLinkedRemote } from "@/shared/linked_remote";
 import { Button } from "@/components/ui/button";
 
+export function nextReviewTime(
+  due: number,
+  repeat: "daily" | "weekly",
+  now: number,
+) {
+  const next = new Date(due);
+  const days = repeat === "daily" ? 1 : 7;
+  const elapsed = Math.floor((now - due) / (days * 86400000));
+  next.setDate(next.getDate() + Math.max(1, elapsed) * days);
+  if (next.getTime() <= now) next.setDate(next.getDate() + days);
+  if (!Number.isFinite(next.getTime()) || next.getTime() <= now)
+    throw Error("Invalid time");
+  return next.getTime();
+}
 const id = z.string().min(1).max(255);
 const candidateSchema = z
   .object({
@@ -22,6 +36,7 @@ const reviewSchema = z
     candidate: candidateSchema,
     due: z.number().int().positive().max(8640000000000000),
     held: z.boolean(),
+    repeat: z.enum(["daily", "weekly"]).optional(),
     zone: id,
   })
   .strict();
@@ -116,6 +131,7 @@ export function ReleaseReview({
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [repeat, setRepeat] = useState<"daily" | "weekly" | undefined>();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const due = new Date(when).getTime();
   useEffect(() => {
@@ -174,7 +190,7 @@ export function ReleaseReview({
       due <= Date.now()
     )
       throw Error("Outdated");
-    await save({ candidate: draft, due, zone, held: false });
+    await save({ candidate: draft, due, zone, held: false, repeat });
   }
   async function recheck() {
     if (!review || !matches(review.candidate, await inspect(appId)))
@@ -185,6 +201,21 @@ export function ReleaseReview({
         new Date().toLocaleString() +
         ". Review again before publishing.",
     );
+  }
+  async function advance() {
+    if (
+      !review?.repeat ||
+      zone !== review.zone ||
+      review.held ||
+      review.due > Date.now()
+    )
+      throw Error("Unavailable");
+    const fresh = await inspect(appId);
+    if (!matches(fresh, review.candidate)) throw Error("Changed");
+    await save({
+      ...review,
+      due: nextReviewTime(review.due, review.repeat, Date.now()),
+    });
   }
   const status = review?.held
     ? "On hold"
@@ -207,6 +238,20 @@ export function ReleaseReview({
           {review && (
             <>
               <Version candidate={review.candidate} />
+              {review.repeat && (
+                <p>
+                  Repeat review: {review.repeat}. Each reminder requires review.
+                  This does not authorize a deployment.
+                </p>
+              )}
+              {review.repeat && linked && !review.held && now >= review.due && (
+                <Button
+                  disabled={zone !== review.zone}
+                  onClick={() => void run(advance)}
+                >
+                  Verify and schedule next review
+                </Button>
+              )}
               <p>
                 {new Date(review.due).toLocaleString()} ({zone}) · Scheduled in{" "}
                 {review.zone}
@@ -267,6 +312,25 @@ export function ReleaseReview({
                   value={when}
                   onChange={(e) => setWhen(e.target.value)}
                 />
+              </label>
+              <label>
+                Review recurrence
+                <select
+                  value={repeat ?? ""}
+                  onChange={(e) =>
+                    setRepeat(
+                      e.target.value === "daily"
+                        ? "daily"
+                        : e.target.value === "weekly"
+                          ? "weekly"
+                          : undefined,
+                    )
+                  }
+                >
+                  <option value="">Once</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                </select>
               </label>
               {Number.isFinite(due) && (
                 <p>
