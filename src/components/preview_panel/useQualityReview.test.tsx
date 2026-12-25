@@ -61,15 +61,20 @@ it("accepts only a bounded response from the requested frame and invalidates it 
     act(() => hook.result.current.inspect());
     const requestId = target.postMessage.mock.calls[0][0].requestId;
     const data = { ...inspect("<p></p>"), requestId };
-    const receive = (event: object) =>
-      act(() =>
-        hook.result.current.receive({
-          source: target,
-          origin,
-          data,
-          ...event,
-        } as MessageEvent),
-      );
+    const receive = (overrides: {
+      origin?: string;
+      source?: object;
+      data?: unknown;
+    }) => {
+      const event = new MessageEvent("message", {
+        origin: overrides.origin ?? origin,
+        data: overrides.data ?? data,
+      });
+      Object.defineProperty(event, "source", {
+        value: overrides.source ?? target,
+      });
+      act(() => hook.result.current.receive(event));
+    };
     receive({ origin: "https://example.org" });
     receive({ source: {} });
     receive({ data: { ...data, requestId: "old" } });
