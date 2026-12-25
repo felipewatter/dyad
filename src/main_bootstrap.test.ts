@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: {
+    requestSingleInstanceLock: () => true,
+    getPath: () => "/test-data",
     exit: mocks.exit,
     quit: mocks.quit,
     whenReady: mocks.whenReady,
@@ -80,6 +82,23 @@ describe("main process bootstrap", () => {
     expect(mocks.whenReady).not.toHaveBeenCalled();
   });
 
+  it("opens offline recovery before the normal runtime", async () => {
+    mocks.squirrelStarted.value = false;
+    const recover = vi.fn();
+    vi.doMock("./main/offline_recovery", () => ({ offlineRecovery: recover }));
+    process.argv.push("--dyad-recovery");
+    try {
+      await import("./main_bootstrap");
+      mocks.resolveReady.value?.();
+      await vi.waitFor(() => expect(mocks.quit).toHaveBeenCalledOnce());
+      expect(recover).toHaveBeenCalledOnce();
+      expect(mocks.runtimeLoaded).not.toHaveBeenCalled();
+    } finally {
+      process.argv.pop();
+      vi.doUnmock("./main/offline_recovery");
+    }
+  });
+
   it("loads the application outside a Squirrel event", async () => {
     mocks.squirrelStarted.value = false;
 
@@ -127,7 +146,7 @@ describe("main process bootstrap", () => {
       "Dyad failed to start",
       expect.stringMatching(
         new RegExp(
-          `^The application runtime could not be loaded\\.\\n\\nError: .+runtime failed\\n\\nDetails were written to:\\n${mocks.logFilePath}\\n\\nPlease share this error and log file when contacting support\\.$`,
+          `^The application runtime could not be loaded\\. Close Dyad and start it with --dyad-recovery to recover a separate copy from a verified local backup\\.\\n\\nError: .+runtime failed\\n\\nDetails were written to:\\n${mocks.logFilePath}\\n\\nPlease share this error and log file when contacting support\\.$`,
           "s",
         ),
       ),
