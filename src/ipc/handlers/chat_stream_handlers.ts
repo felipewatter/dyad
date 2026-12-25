@@ -1,3 +1,4 @@
+import { profileRules } from "../services/profile_rules";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
 import { DEFAULT_ENABLE_SUGGESTED_PROMPTS } from "@/shared/settings_defaults";
 import {
@@ -2489,7 +2490,11 @@ ${componentSnippet}
           );
         }
 
-        const aiRules = await readAiRules(turnAppPath);
+        const aiRules = await profileRules(
+          await readAiRules(turnAppPath),
+          updatedChat.app,
+          settings.advisoryProfiles,
+        );
 
         // Get theme prompt for the app (null themeId means "no theme")
         const themePrompt = await getThemePromptById(updatedChat.app.themeId);

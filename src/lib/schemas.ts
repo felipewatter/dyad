@@ -1,3 +1,4 @@
+import { AdvisoryProfilesSchema } from "../shared/advisory_profiles";
 import { z } from "zod";
 import { PagefileModeSchema } from "../shared/pagefile_telemetry";
 import {
@@ -588,6 +589,7 @@ export const LastKnownPerformanceSchema = z.object({
  * Base fields shared between StoredUserSettings and UserSettings
  */
 const BaseUserSettingsFields = {
+  advisoryProfiles: AdvisoryProfilesSchema.optional(),
   showSystemResourceUsage: z.boolean().optional(),
   ////////////////////////////////
   // E2E TESTING ONLY.

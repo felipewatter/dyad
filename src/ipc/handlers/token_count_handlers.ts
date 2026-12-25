@@ -1,3 +1,4 @@
+import { profileRules } from "../services/profile_rules";
 import {
   isShellExperimentAvailable,
   shellExecutionGuidance,
@@ -125,7 +126,11 @@ export function registerTokenCountHandlers() {
       const appBlueprintQuestionnaireCompleted =
         await chatHasCompletedAppBlueprintQuestionnaire(chat.id);
       let systemPrompt = constructSystemPrompt({
-        aiRules: await readAiRules(getDyadAppPath(chat.app.path)),
+        aiRules: await profileRules(
+          await readAiRules(getDyadAppPath(chat.app.path)),
+          chat.app,
+          settings.advisoryProfiles,
+        ),
         chatMode: selectedChatMode === "ask" ? "local-agent" : selectedChatMode,
         enableTurboEditsV2: isTurboEditsV2Enabled(settings),
         themePrompt,

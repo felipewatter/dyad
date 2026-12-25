@@ -1,3 +1,4 @@
+import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { getSubscriptionAccount } from "../services/codex_subscription_account";
 import { createTypedHandler } from "./base";
 import { settingsContracts } from "../types/settings";
@@ -38,6 +39,16 @@ export function registerSettingsHandlers() {
   });
 
   createTypedHandler(settingsContracts.setUserSettings, async (_, settings) => {
+    if (
+      settings.advisoryProfiles &&
+      settings.advisoryProfiles.revision !==
+        (readSettings().advisoryProfiles?.revision ?? 0) + 1
+    ) {
+      throw new DyadError(
+        "Profiles changed in another window. Reload before saving.",
+        DyadErrorKind.Precondition,
+      );
+    }
     writeSettings(settings);
     // "Disconnect All" removes Supabase credentials through this generic
     // write, so logs fetched with them must be invalidated here too.

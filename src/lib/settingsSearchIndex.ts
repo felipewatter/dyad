@@ -12,6 +12,7 @@ export const SECTION_IDS = {
 } as const;
 
 export const SETTING_IDS = {
+  advisoryProfiles: "setting-advisory-profiles",
   showSystemResourceUsage: "setting-system-resource-usage",
   theme: "setting-theme",
   zoom: "setting-zoom",
@@ -490,6 +491,22 @@ export const SETTINGS_SEARCH_INDEX: SearchableSettingItem[] = [
       "mcp",
       "security",
       "native",
+    ],
+    sectionId: SECTION_IDS.advanced,
+    sectionLabel: "Advanced",
+  },
+  {
+    id: SETTING_IDS.advisoryProfiles,
+    label: "Development profiles",
+    description:
+      "Assign reviewed prompt library preferences to projects and collections",
+    keywords: [
+      "policy",
+      "profiles",
+      "prompts",
+      "instructions",
+      "rules",
+      "preferences",
     ],
     sectionId: SECTION_IDS.advanced,
     sectionLabel: "Advanced",

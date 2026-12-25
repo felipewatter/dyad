@@ -1,0 +1,176 @@
+import { useEffect, useState } from "react";
+import { useSettings } from "@/hooks/useSettings";
+import { useAppCollections } from "@/hooks/useAppCollections";
+import { useLoadApps } from "@/hooks/useLoadApps";
+import { usePrompts } from "@/hooks/usePrompts";
+import { SETTING_IDS } from "@/lib/settingsSearchIndex";
+import { effectiveProfile, profileDigest } from "@/shared/advisory_profiles";
+import { Button } from "../ui/button";
+
+export function AdvisoryProfilesSettings() {
+  const { settings, updateSettings, refreshSettings } = useSettings();
+  const { apps } = useLoadApps();
+  const { collections } = useAppCollections();
+  const { prompts } = usePrompts();
+  const [scope, setScope] = useState("global");
+  const [selection, setSelection] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const [digest, setDigest] = useState("");
+  const config = settings?.advisoryProfiles;
+  const assignments = config?.assignments ?? {};
+  const app = apps.find((a) => "app-" + a.id === scope);
+  const scopes = new Map<string, string>([
+    ["global", "All apps"],
+    ...collections.map(
+      (c) => ["collection-" + c.id, "Collection · " + c.name] as const,
+    ),
+    ...apps.map((a) => ["app-" + a.id, "App · " + a.name] as const),
+  ]);
+  const current = effectiveProfile(assignments, scope, app?.collectionId);
+  const active = prompts.find((p) => p.id === current?.profile?.promptId);
+  const selected = prompts.find((p) => String(p.id) === selection);
+  const inherited = { ...assignments };
+  delete inherited[scope];
+  const parent = effectiveProfile(inherited, scope, app?.collectionId);
+  const parentPrompt = prompts.find((p) => p.id === parent?.profile?.promptId);
+  useEffect(() => {
+    let cancelled = false;
+    setDigest("");
+    if (active)
+      void profileDigest(active.content).then((d) => {
+        if (!cancelled) setDigest(d);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.content]);
+  async function save() {
+    setSaving(true);
+    setError(false);
+    try {
+      const next = { ...assignments };
+      if (selection === "inherit") delete next[scope];
+      else if (selection === "off") next[scope] = null;
+      else if (
+        selected &&
+        selected.content.trim() &&
+        selected.content.length <= 4000
+      )
+        next[scope] = {
+          promptId: selected.id,
+          digest: await profileDigest(selected.content),
+        };
+      else return;
+      await updateSettings({
+        advisoryProfiles: {
+          revision: (config?.revision ?? 0) + 1,
+          assignments: next,
+        },
+      });
+      setSelection("");
+    } catch {
+      setError(true);
+      await refreshSettings();
+      setSelection("");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section id={SETTING_IDS.advisoryProfiles} className="space-y-2">
+      <h3 className="font-medium">Development profiles</h3>
+      <p className="text-sm text-muted-foreground">
+        Choose a reviewed Library prompt for future turns. App choices replace
+        collection and global preferences. These are advisory instructions,
+        never tool approvals. The text is sent to the model. Exclude secrets and
+        private data.
+      </p>
+      <label className="block">
+        Scope{" "}
+        <select
+          value={scope}
+          disabled={saving}
+          onChange={(e) => {
+            setScope(e.target.value);
+            setSelection("");
+            setError(false);
+          }}
+        >
+          {Array.from(scopes, ([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-sm">
+        Effective profile · {current ? scopes.get(current.key) : "Default"} ·{" "}
+        {!current?.profile
+          ? "Off"
+          : active && digest === current.profile.digest
+            ? active.title + " @ " + digest.slice(0, 12)
+            : "Paused — review the changed or missing prompt"}
+      </p>
+      {active && digest === current?.profile?.digest && (
+        <details>
+          <summary>Current instructions</summary>
+          <pre className="whitespace-pre-wrap break-words">
+            {active.content}
+          </pre>
+        </details>
+      )}
+      <label className="block">
+        New assignment{" "}
+        <select
+          value={selection}
+          disabled={saving}
+          onChange={(e) => setSelection(e.target.value)}
+        >
+          <option value="">Choose a preference</option>
+          {scope !== "global" && (
+            <option value="inherit">
+              Inherit · {parentPrompt?.title ?? "Off"}
+            </option>
+          )}
+          <option value="off">Off for this scope</option>
+          {prompts.map((p) => (
+            <option
+              key={p.id}
+              value={p.id}
+              disabled={!p.content.trim() || p.content.length > 4000}
+            >
+              {p.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs">
+        Prompts must contain 1–4,000 characters. Editing a prompt pauses its
+        assignment until reviewed again.
+      </p>
+      {(selected || selection === "inherit") && (
+        <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-sm">
+          {selected?.content ?? parentPrompt?.content ?? "Off"}
+        </pre>
+      )}
+      <Button
+        disabled={
+          !settings ||
+          !scopes.has(scope) ||
+          saving ||
+          !selection ||
+          (!selected && !["off", "inherit"].includes(selection))
+        }
+        onClick={() => void save()}
+      >
+        Apply to {scopes.get(scope)}
+      </Button>
+      {error && (
+        <p role="alert">
+          Could not save. Review the latest settings and try again.
+        </p>
+      )}
+    </section>
+  );
+}

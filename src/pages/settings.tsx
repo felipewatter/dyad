@@ -1,3 +1,4 @@
+import { AdvisoryProfilesSettings } from "@/components/settings/AdvisoryProfilesSettings";
 import { ShellExperimentSwitch } from "@/components/ShellExperimentSwitch";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTheme } from "../contexts/ThemeContext";
@@ -222,6 +223,7 @@ export default function SettingsPage() {
             title="Advanced"
             description="We recommend keeping the defaults unless something isn't working."
           >
+            <AdvisoryProfilesSettings />
             <div
               id={SETTING_IDS.enableSandboxScriptExecution}
               className="space-y-1.5"
