@@ -1,3 +1,6 @@
+// @vitest-environment node
+import { createRequire } from "node:module";
+import { copyFile, mkdir } from "node:fs/promises";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,5 +29,31 @@ it("resolves the root license and referenced notices in the staged package", asy
     ).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await rm(build, { recursive: true, force: true });
+  }
+});
+
+it("resolves the manifest license inside a packed ASAR and preserves the scoped notices", async () => {
+  const asar = createRequire(import.meta.url)(
+    "@electron/asar",
+  ) as typeof import("@electron/asar");
+  const root = await mkdtemp(join(tmpdir(), "dyad-archive-"));
+  try {
+    const staged = join(root, "stage");
+    const archive = join(root, "app.asar");
+    await mkdir(staged);
+    await copyFile("package.json", join(staged, "package.json"));
+    await stagePackageNotices(staged);
+    await asar.createPackage(staged, archive);
+    const manifest = JSON.parse(
+      asar.extractFile(archive, "package.json").toString("utf8"),
+    );
+    const match = /^SEE LICENSE IN (LICENSE)$/.exec(manifest.license);
+    expect(match).not.toBeNull();
+    for (const name of [match![1], "NOTICE", "src/pro/LICENSE"]) {
+      const bytes = asar.extractFile(archive, name);
+      expect(bytes.equals(await readFile(name))).toBe(true);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
