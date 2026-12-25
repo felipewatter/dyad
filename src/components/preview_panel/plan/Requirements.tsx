@@ -133,6 +133,23 @@ function ManualReview({ storageKey, id }: { storageKey: string; id: string }) {
   );
 }
 
+export function matrixCell(text: string) {
+  return Array.from(text.replace(/[\r\n]+/g, " "), (c) =>
+    /[a-zA-Z0-9 _-]/.test(c) ? c : "&#" + c.codePointAt(0) + ";",
+  ).join("");
+}
+async function cleanCommit(appId: number) {
+  try {
+    const { commitHash } = await ipc.app.getCurrentCommitHash({ appId });
+    if (!commitHash || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commitHash))
+      return null;
+    return (await ipc.git.getUncommittedFiles({ appId })).length
+      ? null
+      : commitHash;
+  } catch {
+    return null;
+  }
+}
 export function Requirements({
   content,
   chatId,
@@ -146,6 +163,8 @@ export function Requirements({
   appId: number;
   accepted: boolean;
 }) {
+  const [source, setSource] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
   const [specs, setSpecs] = useState<TestSpec[]>();
   const [state, setState] = useState<"idle" | "loading" | "loaded" | "error">(
     "idle",
@@ -178,50 +197,116 @@ export function Requirements({
   async function link() {
     setState("loading");
     setSpecs(undefined);
+    setSource(null);
+    setChanged(false);
     try {
+      const before = await cleanCommit(appId);
       const result = await ipc.tests.listAppTests({ appId });
+      const after = await cleanCommit(appId);
+      if (before !== after) {
+        setChanged(true);
+        setState("idle");
+        return;
+      }
+      setSource(after);
       setSpecs(result.specs);
       setState("loaded");
     } catch {
       setState("error");
     }
   }
-  function download() {
-    const blob = new Blob(
-      [
-        JSON.stringify(
-          {
-            version: 3,
-            chatId,
-            appId,
-            revision,
-            planStatus: accepted ? "accepted" : "proposed",
-            discovery: state,
-            scope: "app folder",
-            requirements: rows.map((row) => ({
-              ...row,
-              manualCriteriaReview:
-                reviewable && !row.duplicate
-                  ? row.criteria.map((criterion, i) => ({
-                      criterion,
-                      position: i + 1,
-                      decision: decision(criterionKey(row.id, i, criterion)),
-                    }))
-                  : null,
-              manualPlanReview:
-                reviewable && !row.duplicate ? decision(keyFor(row.id)) : null,
-            })),
-          },
-          null,
-          2,
+  async function download(markdown: boolean) {
+    if (source && (await cleanCommit(appId)) !== source) {
+      setSpecs(undefined);
+      setSource(null);
+      setChanged(true);
+      setState("idle");
+      return;
+    }
+    const snapshot = {
+      lookupCommit: source,
+      version: 4,
+      chatId,
+      appId,
+      revision,
+      planStatus: accepted ? "accepted" : "proposed",
+      discovery: state,
+      scope: "app folder",
+      requirements: rows.map((row) => ({
+        ...row,
+        manualCriteriaReview:
+          reviewable && !row.duplicate
+            ? row.criteria.map((criterion, i) => ({
+                criterion,
+                position: i + 1,
+                decision: decision(criterionKey(row.id, i, criterion)),
+              }))
+            : null,
+        manualPlanReview:
+          reviewable && !row.duplicate ? decision(keyFor(row.id)) : null,
+      })),
+    };
+    const lines = [
+      "# Requirements review",
+      "",
+      "Project " +
+        appId +
+        " · Chat " +
+        (chatId ?? "unknown") +
+        " · Revision " +
+        matrixCell(revision) +
+        " · " +
+        snapshot.planStatus,
+      "",
+      "Test discovery " + state + " · Source " + (source ?? "unverified"),
+      "",
+      "Manual decisions and title matches do not prove test execution.",
+      "",
+      "| ID | Goal or criterion | Manual review | Test locations |",
+      "| --- | --- | --- | --- |",
+    ];
+    for (const row of snapshot.requirements) {
+      const location = row.duplicate
+        ? "Duplicate ID"
+        : row.links.length
+          ? row.links.join(", ")
+          : state === "loaded"
+            ? "No match"
+            : "Unknown";
+      lines.push(
+        "| " +
+          matrixCell(row.id) +
+          " | " +
+          matrixCell(row.goal) +
+          " | " +
+          (row.manualPlanReview ?? "Unavailable") +
+          " | " +
+          matrixCell(location) +
+          " |",
+      );
+      row.criteria.forEach((criterion, i) =>
+        lines.push(
+          "| " +
+            matrixCell(row.id) +
+            " · " +
+            (i + 1) +
+            " | " +
+            matrixCell(criterion) +
+            " | " +
+            (row.manualCriteriaReview?.[i].decision ?? "Unavailable") +
+            " | — |",
         ),
-      ],
-      { type: "application/json" },
+      );
+    }
+    const blob = new Blob(
+      [markdown ? lines.join("\n") + "\n" : JSON.stringify(snapshot, null, 2)],
+      { type: markdown ? "text/markdown;charset=utf-8" : "application/json" },
     );
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "requirements-" + revision.slice(0, 12) + ".json";
+    anchor.download =
+      "requirements-" + revision.slice(0, 12) + (markdown ? ".md" : ".json");
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -256,11 +341,27 @@ export function Requirements({
               size="sm"
               variant="outline"
               disabled={state === "loading"}
-              onClick={download}
+              onClick={() => void download(false)}
             >
               Export requirements JSON
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={state === "loading"}
+              onClick={() => void download(true)}
+            >
+              Export Markdown matrix
+            </Button>
           </div>
+          {changed && (
+            <p role="alert">
+              Source changed. Refresh test links before exporting.
+            </p>
+          )}
+          {state === "loaded" && (
+            <p>Lookup commit · {source ?? "Unverified working copy"}</p>
+          )}
           {state === "error" && <p role="alert">Test list unavailable</p>}
           {reviewable && (
             <p>

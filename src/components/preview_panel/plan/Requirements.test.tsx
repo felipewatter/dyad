@@ -1,8 +1,15 @@
 import { expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { trace, Requirements } from "./Requirements";
+import { trace, Requirements, matrixCell } from "./Requirements";
 const { list } = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock("@/ipc/types", () => ({ ipc: { tests: { listAppTests: list } } }));
+const head = vi.hoisted(() => vi.fn());
+vi.mock("@/ipc/types", () => ({
+  ipc: {
+    app: { getCurrentCommitHash: head },
+    git: { getUncommittedFiles: async () => [] },
+    tests: { listAppTests: list },
+  },
+}));
 const plan =
   "- [x] [REQ-1] Save\n  - Survives reload\n- [ ] [REQ-10] Print\n~~~\n- [ ] [REQ-2] Sample\n~~~";
 const specs = [
@@ -141,5 +148,27 @@ it("records each acceptance criterion independently and invalidates edited crite
   } finally {
     view.unmount();
     localStorage.clear();
+  }
+});
+it("renders untrusted text as a single Markdown cell", () => {
+  expect(matrixCell("<a>|![x](url)\ntext")).not.toMatch(/[<>|!()[\]\n]/);
+});
+it("clears stale links instead of attributing them to a new commit on export", async () => {
+  const hash = "a".repeat(40);
+  head.mockResolvedValue({ commitHash: hash });
+  list.mockResolvedValue({ specs });
+  const view = render(
+    <Requirements accepted content={plan} revision="v8" appId={5} chatId={2} />,
+  );
+  try {
+    fireEvent.click(screen.getByText("Find linked tests"));
+    await screen.findByText("Lookup commit · " + hash);
+    head.mockResolvedValue({ commitHash: "b".repeat(40) });
+    fireEvent.click(screen.getByText("Export Markdown matrix"));
+    await screen.findByText(/Source changed/);
+    expect(screen.queryByText("e2e-tests/save.spec.ts:14")).toBeNull();
+  } finally {
+    view.unmount();
+    head.mockReset();
   }
 });
