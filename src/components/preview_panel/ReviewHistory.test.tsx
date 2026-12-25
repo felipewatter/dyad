@@ -6,7 +6,7 @@ import {
   act,
 } from "@testing-library/react";
 import { vi, expect, it, afterEach } from "vitest";
-import { ReviewList } from "./ReviewHistory";
+import { ReviewList, reviewSummary } from "./ReviewHistory";
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/ipc/types", () => ({ ipc: { security: { reviewCounts: read } } }));
 vi.mock("@/hooks/useLoadApps", () => ({
@@ -87,4 +87,25 @@ it("aggregates only available records in the selected scope and retries failures
   });
   screen.getByText(/0 critical · 0 high · 0 medium · 3 low/);
   screen.getByText(/No matching records/);
+});
+it("exports only scope totals with explicit missing coverage and no identifiers", () => {
+  const value = {
+    critical: 1,
+    high: 0,
+    medium: 2,
+    low: 0,
+    timestamp: "2026-01-01",
+    name: "confidential",
+    details: "private",
+  };
+  const result = reviewSummary([value, value, null, undefined, "error"]);
+  expect(result.coverage).toEqual({
+    available: 2,
+    missing: 1,
+    unread: 1,
+    unavailable: 1,
+  });
+  expect(result.totals).toEqual({ critical: 2, high: 0, medium: 4, low: 0 });
+  expect(JSON.stringify(result)).not.toMatch(/confidential|private|2026/);
+  expect(reviewSummary([null, "error"]).totals).toBeNull();
 });

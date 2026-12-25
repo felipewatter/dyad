@@ -32,6 +32,29 @@ export function ReviewHistory() {
   );
 }
 
+export function reviewSummary(
+  values: (ReviewCounts | null | undefined | "error")[],
+) {
+  const coverage = { available: 0, unavailable: 0, missing: 0, unread: 0 };
+  const totals = { critical: 0, high: 0, medium: 0, low: 0 };
+  for (const value of values) {
+    if (value === undefined) coverage.unread++;
+    else if (value === "error") coverage.unavailable++;
+    else if (value === null) coverage.missing++;
+    else {
+      coverage.available++;
+      for (const k of Object.keys(totals) as (keyof typeof totals)[])
+        totals[k] += value[k];
+    }
+  }
+  return {
+    version: 1,
+    scope: "selected apps, historical counts only",
+    projects: values.length,
+    coverage,
+    totals: coverage.available ? totals : null,
+  };
+}
 export function ReviewList() {
   const { apps, loading, error } = useLoadApps();
   const { collections } = useAppCollections();
@@ -46,19 +69,22 @@ export function ReviewList() {
     (a) => !scope || String(a.collectionId) === scope,
   );
   const failed = visible.filter((a) => results[a.id] === "error");
-  const records = visible.flatMap((a) => {
-    const value = results[a.id];
-    return value && value !== "error" ? [value] : [];
-  });
-  const totals = records.reduce(
-    (sum, r) => ({
-      critical: sum.critical + r.critical,
-      high: sum.high + r.high,
-      medium: sum.medium + r.medium,
-      low: sum.low + r.low,
-    }),
-    { critical: 0, high: 0, medium: 0, low: 0 },
-  );
+  const summary = reviewSummary(visible.map((a) => results[a.id]));
+  const { totals } = summary;
+  function download() {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(
+      new Blob([JSON.stringify(summary, null, 2)], {
+        type: "application/json",
+      }),
+    );
+    link.download = "saved-review-counts.json";
+    try {
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+  }
   const filtered = visible.filter((a) => {
     const value = results[a.id];
     if (filter === "missing") return value === null;
@@ -123,10 +149,18 @@ export function ReviewList() {
       )}
       <div className="space-y-2 text-sm">
         <p>
-          Selected scope · {records.length}/{visible.length} apps with saved
-          counts · {failed.length} unavailable
+          Selected scope · {summary.coverage.available}/{visible.length} apps
+          with saved counts · {failed.length} unavailable
         </p>
-        {records.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={loading || !!error || active !== undefined || !totals}
+          onClick={download}
+        >
+          Export selected scope totals (no names)
+        </Button>
+        {totals && (
           <p>
             Historical totals · {totals.critical} critical · {totals.high} high
             · {totals.medium} medium · {totals.low} low
