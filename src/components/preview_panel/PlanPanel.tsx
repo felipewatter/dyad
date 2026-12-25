@@ -261,6 +261,7 @@ export const PlanPanel: React.FC = () => {
             <Requirements
               key={JSON.stringify([appId, chatId, version.hash])}
               content={currentPlan}
+              chatId={chatId}
               revision={version.hash}
               appId={appId}
               accepted={isAcceptedPlan || isAccepted}

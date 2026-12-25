@@ -52,3 +52,62 @@ it("only looks up tests on request and clears links with the plan revision", asy
     view.unmount();
   }
 });
+it("scopes manual review by project, chat, revision and ID without validating tests", () => {
+  const panel = (appId = 1, chatId = 2, revision = "v1") => (
+    <Requirements
+      content={plan}
+      accepted
+      appId={appId}
+      chatId={chatId}
+      revision={revision}
+    />
+  );
+  const view = render(panel());
+  const choice = () =>
+    screen.getByLabelText("Manual review for REQ-1") as HTMLSelectElement;
+  try {
+    fireEvent.change(choice(), { target: { value: "Manually accepted" } });
+    expect(choice().value).toBe("Manually accepted");
+    expect(screen.getAllByText(/Unverified/)).toHaveLength(2);
+    expect(
+      (screen.getByLabelText("Manual review for REQ-10") as HTMLSelectElement)
+        .value,
+    ).toBe("Not reviewed");
+    for (const other of [panel(4), panel(1, 4), panel(1, 2, "v2")]) {
+      view.rerender(other);
+      expect(choice().value).toBe("Not reviewed");
+    }
+    view.rerender(panel());
+    expect(choice().value).toBe("Manually accepted");
+    fireEvent.change(choice(), { target: { value: "Not reviewed" } });
+    expect(choice().value).toBe("Not reviewed");
+  } finally {
+    view.unmount();
+  }
+});
+it("withholds manual review on proposals and duplicate IDs", () => {
+  const view = render(
+    <Requirements
+      content={plan}
+      accepted={false}
+      chatId={2}
+      appId={1}
+      revision="v1"
+    />,
+  );
+  try {
+    expect(screen.queryByText(/Manual review for/)).toBeNull();
+    view.rerender(
+      <Requirements
+        content={plan + "\n- [ ] [REQ-1] Other"}
+        accepted
+        chatId={2}
+        appId={1}
+        revision="v2"
+      />,
+    );
+    expect(screen.queryByLabelText("Manual review for REQ-1")).toBeNull();
+  } finally {
+    view.unmount();
+  }
+});

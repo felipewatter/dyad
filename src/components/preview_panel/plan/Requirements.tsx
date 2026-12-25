@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ipc } from "@/ipc/types";
 import type { TestSpec } from "@/ipc/types/tests";
 import { Button } from "@/components/ui/button";
@@ -73,13 +73,75 @@ export function trace(content: string, specs?: TestSpec[]) {
   }));
 }
 
+const decisions = [
+  "Not reviewed",
+  "Blocked",
+  "Manually accepted",
+  "Needs changes",
+] as const;
+type Decision = (typeof decisions)[number];
+const eventName = "dyad-plan-review-change";
+function subscribe(refresh: () => void) {
+  window.addEventListener("storage", refresh);
+  window.addEventListener(eventName, refresh);
+  return () => {
+    window.removeEventListener("storage", refresh);
+    window.removeEventListener(eventName, refresh);
+  };
+}
+function decision(key: string): Decision {
+  try {
+    const value = localStorage.getItem(key);
+    return decisions.find((item) => item === value) ?? decisions[0];
+  } catch {
+    return decisions[0];
+  }
+}
+
+function ManualReview({ storageKey, id }: { storageKey: string; id: string }) {
+  const current = useSyncExternalStore(subscribe, () => decision(storageKey));
+  const [failed, setFailed] = useState(false);
+  return (
+    <div>
+      <label>
+        Manual review for {id}{" "}
+        <select
+          className="border rounded p-1"
+          value={current}
+          onChange={(e) => {
+            try {
+              const value = e.target.value;
+              if (value === decisions[0]) localStorage.removeItem(storageKey);
+              else if (decisions.some((item) => item === value))
+                localStorage.setItem(storageKey, value);
+              window.dispatchEvent(new Event(eventName));
+              setFailed(false);
+            } catch {
+              setFailed(true);
+            }
+          }}
+        >
+          {decisions.map((item) => (
+            <option key={item}>{item}</option>
+          ))}
+        </select>
+      </label>
+      {failed && (
+        <p role="alert">Could not save your decision on this device.</p>
+      )}
+    </div>
+  );
+}
+
 export function Requirements({
   content,
+  chatId,
   revision,
   appId,
   accepted,
 }: {
   content: string;
+  chatId?: number | null;
   revision: string;
   appId: number;
   accepted: boolean;
@@ -89,6 +151,10 @@ export function Requirements({
     "idle",
   );
   const rows = trace(content, specs);
+  const reviewable = accepted && !!chatId && !!revision;
+  const keyFor = (id: string) =>
+    "dyad:plan-review:v1:" + JSON.stringify([appId, chatId, revision, id]);
+
   async function link() {
     setState("loading");
     setSpecs(undefined);
@@ -105,13 +171,18 @@ export function Requirements({
       [
         JSON.stringify(
           {
-            version: 1,
+            version: 2,
+            chatId,
             appId,
             revision,
             planStatus: accepted ? "accepted" : "proposed",
             discovery: state,
             scope: "app folder",
-            requirements: rows,
+            requirements: rows.map((row) => ({
+              ...row,
+              manualPlanReview:
+                reviewable && !row.duplicate ? decision(keyFor(row.id)) : null,
+            })),
           },
           null,
           2,
@@ -163,6 +234,12 @@ export function Requirements({
             </Button>
           </div>
           {state === "error" && <p role="alert">Test list unavailable</p>}
+          {reviewable && (
+            <p>
+              Manual decisions apply only to this accepted plan revision on this
+              device. They do not verify code or test execution.
+            </p>
+          )}
           {rows.map((r, i) => (
             <div key={i} className="border-t py-2 break-words">
               <strong>
@@ -176,6 +253,13 @@ export function Requirements({
               <p>
                 {r.checked ? "Checked in plan" : "Open in plan"} · Unverified
               </p>
+              {reviewable && !r.duplicate && (
+                <ManualReview
+                  key={keyFor(r.id)}
+                  storageKey={keyFor(r.id)}
+                  id={r.id}
+                />
+              )}
               {r.duplicate ? (
                 <p>Duplicate ID — resolve in plan</p>
               ) : (
