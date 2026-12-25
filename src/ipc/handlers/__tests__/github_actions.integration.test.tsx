@@ -429,7 +429,9 @@ describe("GitHub connector actions (integration)", () => {
         await screen.findByTestId("github-repo-select"),
         "testuser/existing-app",
       );
-      await screen.findByText("main", undefined, { timeout: 10_000 });
+      await within(
+        await screen.findByTestId("github-branch-select"),
+      ).findByText("main", undefined, { timeout: 10_000 });
 
       if (testCase.custom) {
         await harness.selectFromBaseUiSelect(
