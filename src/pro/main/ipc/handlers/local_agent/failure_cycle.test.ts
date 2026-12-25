@@ -63,3 +63,24 @@ it.each([
   expect(monitor([step, different])).toBe(false);
   expect(monitor([step])).toBe(false);
 });
+it("rearms after a successful correction and requires a new warning before pausing", () => {
+  const monitor = createFailureCycleMonitor();
+  const first = fail("run_build"),
+    newAttempt = fail("run_tests");
+  expect(monitor([first, first, first])).toBe("warn");
+  expect(
+    monitor([{ type: "tool-result", toolName: "write_file", output: "saved" }]),
+  ).toBe(false);
+  expect(monitor([newAttempt, newAttempt])).toBe(false);
+  expect(monitor([newAttempt])).toBe("warn");
+  expect(monitor([newAttempt])).toBe("pause");
+});
+it("discards partial escalation when a new attempt starts", () => {
+  const monitor = createFailureCycleMonitor(),
+    cycle = [fail("run_tests"), fail("run_build")];
+  expect(monitor([...cycle, ...cycle, ...cycle])).toBe("warn");
+  const changed = fail("run_tests", "other error");
+  expect(monitor([cycle[0], changed, changed])).toBe(false);
+  expect(monitor([changed])).toBe("warn");
+  expect(monitor([changed])).toBe("pause");
+});

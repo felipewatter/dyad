@@ -21,6 +21,12 @@ export function createFailureCycleMonitor() {
   let warned = false;
   let expected: string[] = [];
   let afterWarning = 0;
+  function reset() {
+    warned = false;
+    recent.length = 0;
+    expected = [];
+    afterWarning = 0;
+  }
   return (content: unknown) => {
     if (!Array.isArray(content)) return false;
     let pause = false;
@@ -44,8 +50,7 @@ export function createFailureCycleMonitor() {
           message.slice(0, 4096),
         )
       ) {
-        recent.length = 0;
-        expected = [];
+        reset();
         pause = false;
         continue;
       }
@@ -53,14 +58,12 @@ export function createFailureCycleMonitor() {
       try {
         args = JSON.stringify(part.input ?? null);
         if (!args || args.length > 8192) {
-          recent.length = 0;
-          expected = [];
+          reset();
           pause = false;
           continue;
         }
       } catch {
-        recent.length = 0;
-        expected = [];
+        reset();
         pause = false;
         continue;
       }
@@ -76,10 +79,13 @@ export function createFailureCycleMonitor() {
           !expected.length ||
           expected[afterWarning % expected.length] !== signature
         ) {
-          expected = [];
+          reset();
           pause = false;
-        } else if (++afterWarning >= expected.length) pause = true;
-        continue;
+          // The different attempt can start a new, independent cycle.
+        } else {
+          if (++afterWarning >= expected.length) pause = true;
+          continue;
+        }
       }
       recent.push(signature);
       if (recent.length > 9) recent.shift();
