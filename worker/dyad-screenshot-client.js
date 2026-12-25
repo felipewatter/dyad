@@ -193,7 +193,17 @@
   // On-demand review of the current document only. Return counts, never
   // text, URLs, form values, snippets, IDs or screenshots.
   function inspectPage(requestId) {
-    const counts = { alt: 0, label: 0, button: 0, heading: 0, overflow: 0 };
+    const counts = {
+      alt: 0,
+      label: 0,
+      button: 0,
+      heading: 0,
+      overflow: 0,
+      main: 0,
+      positiveTab: 0,
+      clickOnly: 0,
+      link: 0,
+    };
     const root = document.documentElement;
     const walker = document.createTreeWalker(root, 1);
     let scanned = 0;
@@ -228,6 +238,26 @@
         !node.querySelector("img[alt]")
       )
         counts.button++;
+      if (node.matches('main:not([role]),[role="main"]')) counts.main++;
+      if (
+        node.hasAttribute("tabindex") &&
+        Number(node.getAttribute("tabindex")) > 0
+      )
+        counts.positiveTab++;
+      if (
+        node.matches(
+          '[role="button"]:not(button,input,a[href],[aria-disabled="true"])',
+        ) &&
+        node.tabIndex < 0
+      )
+        counts.clickOnly++;
+      if (
+        node.matches("a[href]") &&
+        !name &&
+        !node.textContent?.trim() &&
+        !node.querySelector('img[alt]:not([alt=""])')
+      )
+        counts.link++;
       if (node.matches("h1,h2,h3,h4,h5,h6")) {
         const level = Number(node.tagName.slice(1));
         if (heading && level > heading + 1) counts.heading++;

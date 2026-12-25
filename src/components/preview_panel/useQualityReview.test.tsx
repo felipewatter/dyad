@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { useQualityReview } from "./useQualityReview";
+import { useQualityReview, exportQuality } from "./useQualityReview";
 
 function inspect(markup: string) {
   const doc = document.implementation.createHTMLDocument();
@@ -34,6 +34,10 @@ it("counts likely issues without returning text, form data or element identifier
   );
   expect(result.counts).toEqual({
     alt: 1,
+    main: 0,
+    positiveTab: 0,
+    clickOnly: 0,
+    link: 0,
     button: 1,
     label: 1,
     heading: 1,
@@ -93,4 +97,31 @@ it("accepts only a bounded response from the requested frame and invalidates it 
   } finally {
     hook.unmount();
   }
+});
+it("flags keyboard and landmark hints, omitting hidden and disabled controls", () => {
+  const report = inspect(
+    '<main></main><div role="main"></div><div tabindex="3"></div><div role="button">Open</div><div role="button" tabindex="0">Help</div><a href="/private"></a><a href="/x" aria-label="Help"></a><div hidden><main></main><a href=""></a></div><div role="button" aria-disabled="true"></div>',
+  );
+  expect(report.counts).toMatchObject({
+    main: 2,
+    link: 1,
+    positiveTab: 1,
+    clickOnly: 1,
+  });
+});
+it("exports validated counters and dimensions only", () => {
+  const report = inspect("<main>Private content</main>");
+  report.requestId = "Private identifier";
+  report.counts.text = "Private text";
+  const body = exportQuality({ ...report, url: "Private location" });
+  expect(body).not.toContain("Private");
+  expect(JSON.parse(body)).toMatchObject({
+    version: 1,
+    counts: { main: 1 },
+    width: 390,
+    partial: false,
+  });
+  expect(() =>
+    exportQuality({ ...report, counts: { ...report.counts, link: -2 } }),
+  ).toThrow();
 });

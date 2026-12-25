@@ -22,10 +22,43 @@ const Result = z.object({
     label: count,
     button: count,
     heading: count,
+    main: count,
+    positiveTab: count,
+    clickOnly: count,
+    link: count,
     overflow: dimension,
   }),
 });
 type Report = z.infer<typeof Result>;
+
+export function exportQuality(value: unknown) {
+  const report = Result.parse(value);
+  return JSON.stringify(
+    {
+      version: 1,
+      width: report.width,
+      height: report.height,
+      scanned: report.scanned,
+      partial: report.partial,
+      counts: report.counts,
+    },
+    null,
+    2,
+  );
+}
+function download(report: Report) {
+  const url = URL.createObjectURL(
+    new Blob([exportQuality(report)], { type: "application/json" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "preview-quality.json";
+  try {
+    a.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
 
 export function useQualityReview(
   iframe: RefObject<HTMLIFrameElement | null>,
@@ -115,13 +148,28 @@ export function useQualityReview(
                 <li>Images missing alt text · {report.counts.alt}</li>
                 <li>Fields without a label · {report.counts.label}</li>
                 <li>Possibly unnamed buttons · {report.counts.button}</li>
+                <li>Possibly unnamed links · {report.counts.link}</li>
+                <li>
+                  Custom buttons outside the tab order ·{" "}
+                  {report.counts.clickOnly}
+                </li>
+                <li>Positive tab order values · {report.counts.positiveTab}</li>
+                <li>Main landmarks found · {report.counts.main}</li>
                 <li>Skipped heading levels · {report.counts.heading}</li>
                 <li>Horizontal overflow · {report.counts.overflow} px</li>
               </ul>
               <p>
-                Snapshot only. Check labels, contrast and keyboard navigation
-                manually. Rerun after edits or resizing.
+                Aim for one main landmark. Tab through the page in order and try
+                Enter and Space on custom buttons. Check labels, contrast and
+                keyboard navigation manually. Rerun after edits or resizing.
               </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => download(report)}
+              >
+                Export counts JSON
+              </Button>
             </>
           )}
         </div>
