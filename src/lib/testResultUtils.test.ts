@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TestCase, TestResult } from "@/ipc/types";
 import {
   buildSingleTestFileResult,
+  findCaseResult,
   reconcileResultFile,
 } from "./testResultUtils";
 
@@ -62,6 +63,57 @@ describe("buildSingleTestFileResult", () => {
       incoming: resultFor("signs out", 20, "passed"),
     });
 
+    expect(second.status).toBe("passed");
+    expect(second.tests).toHaveLength(2);
+  });
+
+  it.each([true, false])(
+    "keeps both parameterized cases on one line (failure first: %s)",
+    (failureFirst) => {
+      const a = {
+        title: "case A",
+        line: 10,
+        status: "failed" as const,
+        error: "Expected 1",
+      };
+      const b = { title: "case B", line: 10, status: "passed" as const };
+      const result = buildSingleTestFileResult({
+        file,
+        knownTests: [a, b],
+        previous: undefined,
+        incoming: {
+          file,
+          status: "failed",
+          tests: failureFirst ? [a, b] : [b, a],
+        },
+      });
+      expect(result.status).toBe("failed");
+      expect(result.error).toBe("Expected 1");
+      expect(result.tests).toHaveLength(2);
+      expect(findCaseResult(result, a)).toEqual(a);
+      expect(findCaseResult(result, b)).toEqual(b);
+    },
+  );
+
+  it("requires a separate passing result for each case on a shared line", () => {
+    const cases = [
+      { title: "case A", line: 10 },
+      { title: "case B", line: 10 },
+    ];
+    const first = buildSingleTestFileResult({
+      file,
+      knownTests: cases,
+      previous: undefined,
+      incoming: resultFor("case A", 10, "passed"),
+    });
+    expect(first.status).toBe("partial");
+    expect(findCaseResult(first, cases[1])).toBeUndefined();
+    const second = buildSingleTestFileResult({
+      file,
+      knownTests: cases,
+      previous: first,
+      incoming: resultFor("case B", 10, "passed"),
+    });
     expect(second.status).toBe("passed");
     expect(second.tests).toHaveLength(2);
   });

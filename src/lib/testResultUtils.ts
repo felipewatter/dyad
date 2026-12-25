@@ -43,12 +43,13 @@ export function sameTestCaseByLineOrTitleFallback(
   testCase: { line?: number; title: string },
 ): boolean {
   if (result.line != null && testCase.line != null) {
-    return result.line === testCase.line;
+    // Parameterized tests can share a declaration line but have distinct titles.
+    return result.line === testCase.line && result.title === testCase.title;
   }
   return result.title === testCase.title;
 }
 
-/** Find the result for a single test within a file's result, by line then title. */
+/** Find the result for a single test within a file's result, by title and line when available. */
 export function findCaseResult(
   result: RuntimeTestResult | undefined,
   testCase: TestCase,
