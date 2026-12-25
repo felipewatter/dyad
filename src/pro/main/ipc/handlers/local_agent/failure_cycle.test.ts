@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createFailureCycleMonitor } from "./failure_cycle";
+import { createFailureCycleMonitor, childFailureGuard } from "./failure_cycle";
 const fail = (
   toolName: string,
   error = "Build failed in 4ms",
@@ -129,4 +129,30 @@ it("preserves observed work across replay and completion without charging a retu
   expect(budget.remaining()).toBe(0);
   budget.begin().reconcile(20);
   expect(budget.remaining()).toBe(0);
+});
+
+it("warns one child once, then stops repeated failed work without copying arguments", () => {
+  const child = childFailureGuard(),
+    other = childFailureGuard();
+  const attempt = fail("run_build", "sensitive error", "private path");
+  for (let n = 0; n < 3; n++) child.observe([attempt]);
+  const guidance = child.guidance(false);
+  expect(guidance).toHaveLength(1);
+  expect(guidance[0]).not.toMatch(/private|sensitive/);
+  expect(child.guidance(false)).toEqual([]);
+  expect(child.paused()).toBe(false);
+  child.observe([attempt]);
+  expect(child.paused()).toBe(true);
+  expect(other.paused()).toBe(false);
+  expect(other.guidance(false)).toEqual([]);
+  child.guidance(true);
+  expect(child.paused()).toBe(true);
+});
+it("gives a new root instruction a fresh chance before stopping", () => {
+  const child = childFailureGuard(),
+    attempt = fail("run_tests");
+  child.observe([attempt, attempt, attempt]);
+  expect(child.guidance(true)).toEqual([]);
+  child.observe([attempt]);
+  expect(child.paused()).toBe(false);
 });

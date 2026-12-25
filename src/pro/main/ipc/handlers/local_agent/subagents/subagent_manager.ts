@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { childFailureGuard, cycleWarning } from "../failure_cycle";
 import { stepCountIs, streamText, type ModelMessage, type ToolSet } from "ai";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { WebContents } from "electron";
@@ -1638,6 +1639,7 @@ async function runThread(
               },
             }),
             hitStepLimit: false,
+            stalled: false,
           }
         : await runModel({
             threadId,
@@ -1650,6 +1652,14 @@ async function runThread(
             abortSignal: controller.signal,
             systemPromptOverride: implementerRunContext.systemPrompt,
           });
+    if (result.stalled) {
+      const report =
+        "Sub-agent paused after repeating the same unsuccessful operations. Review partial edits before continuing.";
+      await appendAssistantMessage(threadId, report);
+      await finishThread(threadId, "partial", { report }, cycleWarning);
+      // Do not schedule an automatic follow-up for the stalled run.
+      return;
+    }
     const durableResult = boundDurableReport(result.text).trim();
     if (!durableResult) {
       throw new Error("Sub-agent finished without a report.");
@@ -1791,7 +1801,7 @@ type RunModelParams = {
 
 async function runModel(
   params: RunModelParams,
-): Promise<{ text: string; hitStepLimit: boolean }> {
+): Promise<{ text: string; hitStepLimit: boolean; stalled: boolean }> {
   assertPro(params.persona);
   const claimedRootMessageIds = new Set<number>();
   const settings = await personaModelSettings(
@@ -1802,6 +1812,7 @@ async function runModel(
   const modelInfo = await getModelClient(settings.selectedModel, settings);
   const history = await buildModelHistory(params.threadId, params.assignment);
   let streamError: unknown;
+  const guard = childFailureGuard();
   const result = streamText({
     output: fastTextOutput(),
     model: modelInfo.modelClient.model,
@@ -1841,16 +1852,19 @@ async function runModel(
         claimedRootMessageIds.add(message.id);
       }
       return {
-        messages: prepareSubagentStepMessages(
-          stepMessages,
-          newlyClaimed.map((message) => message.content),
-        ),
+        messages: prepareSubagentStepMessages(stepMessages, [
+          ...newlyClaimed.map((message) => message.content),
+          ...guard.guidance(newlyClaimed.length > 0),
+        ]),
       };
     },
     onError: ({ error }) => {
       streamError ??= error;
     },
-    stopWhen: stepCountIs(maxStepsFor(params.persona)),
+    onStepFinish: (step) => {
+      guard.observe(step.content);
+    },
+    stopWhen: [stepCountIs(maxStepsFor(params.persona)), guard.paused],
     abortSignal: params.abortSignal,
   });
   // Race aggregation against the abort signal. Actor-scoped cancellation in
@@ -1878,6 +1892,7 @@ async function runModel(
   return {
     text,
     hitStepLimit: steps.length >= maxStepsFor(params.persona),
+    stalled: guard.paused(),
   };
 }
 

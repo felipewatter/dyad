@@ -146,3 +146,33 @@ export function turnSteps(limit: number) {
     },
   };
 }
+
+// Independent for each child run. Only a fresh root instruction or a
+// genuinely different result should reset the escalation.
+export function childFailureGuard() {
+  let monitor = createFailureCycleMonitor();
+  let warning = false;
+  let paused = false;
+  return {
+    observe(content: unknown) {
+      if (paused) return;
+      const result = monitor(content);
+      if (result === "warn") warning = true;
+      if (result === "pause") paused = true;
+    },
+    guidance(hasNewAssignment: boolean) {
+      if (paused) return [];
+      if (hasNewAssignment) {
+        warning = false;
+        monitor = createFailureCycleMonitor();
+      }
+      if (!warning) return [];
+      warning = false;
+      return [
+        cycleWarning +
+          " If the problem persists, report what is blocked and stop.",
+      ];
+    },
+    paused: () => paused,
+  };
+}
