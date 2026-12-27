@@ -859,6 +859,20 @@ export async function handlePushToGithub(
   // Measured before anything changes, so a failure still logs what the
   // repository looked like, and the push can be compared against it after.
   const before = await collectSyncSnapshot({ path: appPath, branch });
+  // An external checkout and deletion can leave the saved target stale.
+  // Confirm a missing tip before acting on best-effort diagnostics. Never
+  // pull into the current branch or silently redirect the user's push.
+  if (
+    before.currentBranch &&
+    before.currentBranch !== branch &&
+    !before.branchTip &&
+    !(await gitListBranches({ path: appPath })).includes(branch)
+  ) {
+    throw new DyadError(
+      `Cannot find the local sync branch '${branch}'. Choose 'Use ${before.currentBranch} for sync' or switch to another branch, then sync again.`,
+      DyadErrorKind.Precondition,
+    );
+  }
   const syncContext = {
     appId,
     repo: remote.displayPath,

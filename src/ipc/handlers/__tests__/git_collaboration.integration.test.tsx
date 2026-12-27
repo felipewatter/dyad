@@ -465,6 +465,55 @@ describe("Git collaboration actions (integration)", () => {
     await harness.bridge.settleInFlight();
   }, 90_000);
 
+  it("repairs a deleted sync branch without publishing until the user syncs", async () => {
+    const app = await setupLinkedApp(
+      "git-collab-deleted-branch",
+      `test-git-deleted-branch-hybrid-${Date.now()}`,
+    );
+    cleanup();
+    git(app.appDir, "branch", "backup");
+    await harness.db
+      .update(apps)
+      .set({ githubBranch: "backup" })
+      .where(eq(apps.id, app.appId));
+    git(app.appDir, "branch", "-d", "backup");
+    fs.writeFileSync(path.join(app.appDir, "work.txt"), "on main\n");
+    git(app.appDir, "add", "work.txt");
+    git(app.appDir, "commit", "-m", "Work on main");
+    await harness.github.clearPushEvents();
+    await mountAppDetails(app);
+    const sync = () => screen.getByRole("button", { name: "Sync to GitHub" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Sync to GitHub" }),
+    );
+    await screen.findAllByText(
+      /Cannot find the local sync branch 'backup'/,
+      {},
+      { timeout: 10000 },
+    );
+    const repair = () =>
+      screen.queryByRole("button", { name: "Use main for sync" });
+    await waitFor(() =>
+      expect((repair() as HTMLButtonElement | null)?.disabled).toBe(false),
+    );
+    fireEvent.click(repair()!);
+    await waitFor(() => expect(repair()).toBeNull(), { timeout: 10000 });
+    await harness.bridge.settleInFlight();
+    expect(await harness.github.pushEvents()).toEqual([]);
+    expect(git(app.appDir, "branch", "--show-current").trim()).toBe("main");
+    expect(git(app.appDir, "branch", "--list", "backup")).toBe("");
+    fireEvent.click(sync());
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("github-sync-success").textContent).toContain(
+          "1 commit on main",
+        ),
+      { timeout: 30000 },
+    );
+    await harness.bridge.settleInFlight();
+    expect(await harness.github.pushEvents()).toHaveLength(1);
+  }, 90_000);
+
   it("warns instead of claiming success when Dyad pushes a branch the user is not on", async () => {
     const app = await setupLinkedApp(
       "git-collab-wrong-branch",

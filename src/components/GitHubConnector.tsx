@@ -294,7 +294,11 @@ export function ConnectedGitHubConnector({
         {linked?.displayPath}
       </a>
       {linked?.branch && (
-        <GithubBranchManager appId={appId} provider={opProvider} />
+        <GithubBranchManager
+          appId={appId}
+          provider={opProvider}
+          syncBranch={linked.branch}
+        />
       )}
       <div className="mt-2 flex gap-2">
         <Button

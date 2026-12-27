@@ -66,6 +66,7 @@ import {
 } from "@/components/ui/card";
 
 interface BranchManagerProps {
+  syncBranch?: string;
   appId: number;
   /**
    * The provider the app is linked to, so a conflicted pull carries it into
@@ -80,6 +81,7 @@ interface BranchManagerProps {
 export function GithubBranchManager({
   appId,
   provider: opProvider,
+  syncBranch,
 }: BranchManagerProps) {
   const { data, isFetching } = useGithubBranchInventory(appId);
   const { data: overview } = useAppWorkspaceOverview(appId);
@@ -187,6 +189,32 @@ export function GithubBranchManager({
 
   return (
     <div className="space-y-2">
+      {syncBranch &&
+        currentBranch &&
+        currentBranch !== syncBranch &&
+        !workspaceBranches.has(currentBranch) && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="break-all">
+              Sync targets <code>{syncBranch}</code>. You’re on{" "}
+              <code>{currentBranch}</code>.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="max-w-full"
+              disabled={!canSwitchBranches || isFetching}
+              onClick={() =>
+                send({
+                  type: "OP_REQUESTED",
+                  op: { type: "switch", branch: currentBranch },
+                })
+              }
+            >
+              <span className="truncate">Use {currentBranch} for sync</span>
+            </Button>
+          </div>
+        )}
       <div className="flex gap-2">
         <Select
           value={currentBranch || ""}
