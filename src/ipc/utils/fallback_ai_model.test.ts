@@ -1132,3 +1132,98 @@ it("preserves classified errors containing the budget marker", async () => {
   await expect(model.doStream({ prompt: [] })).rejects.toBe(error);
   expect(calls).toEqual(["primary"]);
 });
+
+describe("consumer cancellation", () => {
+  it("cancels the active provider reader without aborting its caller", async () => {
+    const cancel = vi.fn();
+    const caller = new AbortController();
+    const provider = sequencedModel({
+      modelId: "active",
+      outcomes: [],
+      calls: [],
+    });
+    const model = createFallback({
+      models: [
+        {
+          ...provider,
+          async doStream() {
+            return {
+              stream: new ReadableStream<LanguageModelV3StreamPart>({ cancel }),
+            };
+          },
+        },
+      ],
+    }) as LanguageModelV3;
+    const result = await model.doStream({
+      prompt: [],
+      abortSignal: caller.signal,
+    });
+    await result.stream.cancel("stop");
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("stop");
+    expect(caller.signal.aborted).toBe(false);
+  });
+  it("does not dispatch another request after cancelling during backoff", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: string[] = [];
+      const error = apiCallError({
+        message: "temporary rate limit",
+        statusCode: 429,
+        isRetryable: true,
+        responseHeaders: { "retry-after": "1" },
+      });
+      const model = createFallback({
+        models: [
+          sequencedModel({
+            modelId: "first",
+            calls,
+            outcomes: [{ type: "stream-error", error }],
+          }),
+        ],
+      }) as LanguageModelV3;
+      const result = await model.doStream({ prompt: [] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      await result.stream.cancel();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(calls).toEqual(["first"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+it("closes a recovery stream that arrives after cancellation", async () => {
+  const calls: string[] = [];
+  const cancel = vi.fn();
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const second = sequencedModel({ modelId: "second", calls, outcomes: [] });
+  const start = vi.fn(async () => {
+    await waiting;
+    return {
+      stream: new ReadableStream<LanguageModelV3StreamPart>({ cancel }),
+    };
+  });
+  const model = createFallback({
+    models: [
+      sequencedModel({
+        modelId: "first",
+        calls,
+        outcomes: [
+          { type: "stream-error", error: new Error("model not found") },
+        ],
+      }),
+      { ...second, doStream: start },
+    ],
+  }) as LanguageModelV3;
+  const result = await model.doStream({ prompt: [] });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  await result.stream.cancel("stop");
+  release();
+  await vi.waitFor(() =>
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("stop"),
+  );
+});

@@ -746,22 +746,31 @@ class FallbackModel implements LanguageModelV3 {
   ): ReadableStream<LanguageModelV3StreamPart> {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const fallbackModel = this;
+    // Cancelling the returned stream is independent of aborting the caller's
+    // signal. Stop the current reader and any outstanding recovery attempt.
+    const consumer = new AbortController();
+    const signal = options.abortSignal
+      ? AbortSignal.any([options.abortSignal, consumer.signal])
+      : consumer.signal;
+    let activeReader:
+      | ReadableStreamDefaultReader<LanguageModelV3StreamPart>
+      | undefined;
 
     return new ReadableStream<LanguageModelV3StreamPart>({
       async start(controller) {
         let hasStreamedContent = false;
-        let reader: ReadableStreamDefaultReader<LanguageModelV3StreamPart> | null =
-          null;
 
         const processStream = async (
           stream: ReadableStream<LanguageModelV3StreamPart>,
         ): Promise<void> => {
           let attemptHasStreamedContent = false;
-          reader = stream.getReader();
+          const reader = stream.getReader();
+          activeReader = reader;
 
           try {
             while (true) {
               const { done, value } = await reader.read();
+              if (consumer.signal.aborted) return;
 
               if (done) {
                 controller.close();
@@ -789,7 +798,8 @@ class FallbackModel implements LanguageModelV3 {
               }
             }
           } finally {
-            reader?.releaseLock();
+            activeReader = undefined;
+            reader.releaseLock();
           }
         };
 
@@ -807,6 +817,7 @@ class FallbackModel implements LanguageModelV3 {
             }
           }
 
+          if (consumer.signal.aborted) return;
           const failedModelId = fallbackModel.modelId;
           retryState.errors.push({
             modelId: failedModelId,
@@ -847,15 +858,24 @@ class FallbackModel implements LanguageModelV3 {
             decision,
             retryState,
             pendingError,
-            options.abortSignal,
+            signal,
           );
-          throwIfAborted(options.abortSignal);
+          throwIfAborted(signal);
           fallbackModel.startAttempt(retryState);
 
           try {
             const nextResult = await fallbackModel
               .getUnderlyingModel()
-              .doStream(fallbackModel.optionsForCurrentModel(options));
+              .doStream(
+                fallbackModel.optionsForCurrentModel({
+                  ...options,
+                  abortSignal: signal,
+                }),
+              );
+            if (consumer.signal.aborted) {
+              await nextResult.stream.cancel(consumer.signal.reason);
+              return;
+            }
             currentStream = nextResult.stream;
             pendingError = undefined;
             hasPendingError = false;
@@ -866,8 +886,9 @@ class FallbackModel implements LanguageModelV3 {
         }
       },
 
-      cancel() {
-        // Handle stream cancellation if needed
+      async cancel(reason) {
+        consumer.abort(reason);
+        await activeReader?.cancel(reason);
       },
     });
   }
