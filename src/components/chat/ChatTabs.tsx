@@ -536,6 +536,8 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
   const isMac = useIsMac();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const manualOverflowSelection = useRef<number | null>(null);
   const [draggingChatId, setDraggingChatId] = useState<number | null>(null);
   const [notifiedChatIds, setNotifiedChatIds] = useState<Set<number>>(
     new Set(),
@@ -1318,6 +1320,16 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
       return;
     }
 
+    // An explicit drag can put the active tab in the menu. Don't immediately
+    // undo it by promoting the tab again. A new selection resumes promotion.
+    if (
+      manualOverflowSelection.current === selectedChatId &&
+      !closedChatIds.has(selectedChatId) &&
+      overflowTabs.some((chat) => chat.id === selectedChatId)
+    )
+      return;
+    manualOverflowSelection.current = null;
+
     // If the selected chat was previously closed, re-open it as a tab.
     // This prevents an infinite loop where applySelectionToOrderedChatIds
     // would try to insert an ID that getOrderedRecentChatIds filters out.
@@ -1339,6 +1351,7 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
     chatsById,
     closedChatIds,
     containerWidth,
+    overflowTabs,
     orderedChatIds,
     pushRecentViewedChatId,
     selectedChatId,
@@ -1500,6 +1513,28 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
         ? chatId
         : undefined;
     closeTabsAndClearNotifications(idsToClose, fallback);
+  };
+
+  const dropTab = (targetChatId: number) => {
+    if (draggingChatId === null) return;
+    const nextIds = reorderVisibleChatIds(
+      orderedChatIds,
+      orderedChatIds.length,
+      draggingChatId,
+      targetChatId,
+    );
+    if (!isSameIdOrder(orderedChatIds, nextIds)) {
+      // A hand-arranged order wins over auto-grouping.
+      manualOverflowSelection.current =
+        selectedChatId !== null &&
+        nextIds.indexOf(selectedChatId) >= visibleTabCount
+          ? selectedChatId
+          : null;
+      setRecentViewedChatIds(nextIds);
+      setGroupTabsByApp(false);
+    }
+    setDraggingChatId(null);
+    setOverflowOpen(false);
   };
 
   const handleToggleGroupByApp = () => {
@@ -1667,19 +1702,7 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
                               return;
                             }
 
-                            const nextIds = reorderVisibleChatIds(
-                              orderedChatIds,
-                              visibleTabs.length,
-                              draggingChatId,
-                              chat.id,
-                            );
-                            if (!isSameIdOrder(orderedChatIds, nextIds)) {
-                              // Persist the manual order and drop out of grouped
-                              // mode — a hand-arranged order wins over auto-grouping.
-                              setRecentViewedChatIds(nextIds);
-                              setGroupTabsByApp(false);
-                            }
-                            setDraggingChatId(null);
+                            dropTab(chat.id);
                           }}
                           className={cn(
                             "no-app-region-drag group relative flex h-8 min-w-[160px] max-w-52 items-center gap-1 px-2 py-0.5",
@@ -1834,8 +1857,28 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
         </div>
 
         {overflowTabs.length > 0 && (
-          <DropdownMenu>
+          <DropdownMenu
+            modal={false}
+            open={overflowOpen}
+            onOpenChange={setOverflowOpen}
+          >
             <DropdownMenuTrigger
+              onDragOver={(event) => {
+                if (
+                  draggingChatId !== null &&
+                  visibleTabs.some((tab) => tab.id === draggingChatId)
+                )
+                  event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (
+                  draggingChatId === null ||
+                  !visibleTabs.some((tab) => tab.id === draggingChatId)
+                )
+                  return;
+                event.preventDefault();
+                dropTab(overflowTabs[0].id);
+              }}
               className="no-app-region-drag flex h-7 w-8 items-center justify-center rounded-md border border-transparent bg-muted/50 text-muted-foreground hover:bg-muted"
               aria-label={t("openOverflowTabs", {
                 count: overflowTabs.length,
@@ -1851,6 +1894,13 @@ export function ChatTabs({ selectedChatId }: ChatTabsProps) {
                 return (
                   <DropdownMenuItem
                     key={chat.id}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", String(chat.id));
+                      setDraggingChatId(chat.id);
+                    }}
+                    onDragEnd={() => setDraggingChatId(null)}
                     onClick={() => handleTabClick(chat, true)}
                     onAuxClick={(event) => {
                       if (event.button === 1) {

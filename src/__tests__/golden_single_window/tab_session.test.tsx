@@ -1,5 +1,5 @@
 import { createStore, Provider } from "jotai";
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import capturedSessionFixture from "./fixtures/chat-tab-session.real.json";
 import { ChatTabs } from "@/components/chat/ChatTabs";
@@ -77,6 +77,7 @@ vi.mock("@/hooks/useSettings", () => ({
 vi.mock("@/preview_iframe/PreviewIframeProvider", () => ({
   usePreviewIframeManager: () => ({
     getSnapshot: vi.fn(),
+    hasTarget: () => false,
     send: vi.fn(),
   }),
 }));
@@ -145,5 +146,87 @@ describe("golden single-window: tab-session schema", () => {
       1842, 1799, 1807, 1764,
     ]);
     view.unmount();
+  });
+
+  it("moves tabs in both directions across the overflow boundary without selecting a chat", async () => {
+    const store = createStore();
+    store.set(chatTabSessionStorageAtom, capturedSession);
+    const view = render(
+      <Provider store={store}>
+        <ChatTabs selectedChatId={null} />
+      </Provider>,
+    );
+    const trigger = await screen.findByRole("button", {
+      name: "openOverflowTabs",
+    });
+    const selections = mocks.selectChat.mock.calls.length;
+    const dataTransfer = new DataTransfer();
+    const visible = screen.getByTestId("chat-tab-1799");
+    fireEvent.dragStart(visible, { dataTransfer });
+    fireEvent.dragOver(trigger, { dataTransfer });
+    fireEvent.drop(trigger, { dataTransfer });
+    await waitFor(() =>
+      expect(store.get(recentViewedChatIdsAtom)).toEqual([
+        1842, 1807, 1764, 1799,
+      ]),
+    );
+    expect(screen.queryByTestId("chat-tab-1799")).toBeNull();
+
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const hidden = await screen.findByRole("menuitem", { name: /Chat 1799/ });
+    const target = screen.getByTestId("chat-tab-1807");
+    fireEvent.dragStart(hidden, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+    await waitFor(() =>
+      expect(store.get(recentViewedChatIdsAtom)).toEqual(
+        capturedSession.openChatIds,
+      ),
+    );
+    expect(screen.getByTestId("chat-tab-1799")).toBeTruthy();
+    expect(mocks.selectChat).toHaveBeenCalledTimes(selections);
+    view.unmount();
+  });
+
+  it("keeps a deliberately moved active tab in overflow until selected again", async () => {
+    const store = createStore();
+    store.set(chatTabSessionStorageAtom, capturedSession);
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(550);
+    try {
+      const view = render(
+        <Provider store={store}>
+          <ChatTabs selectedChatId={1807} />
+        </Provider>,
+      );
+      const trigger = await screen.findByRole("button", {
+        name: "openOverflowTabs",
+      });
+      const active = screen.getByTestId("chat-tab-1807");
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/plain", "1807");
+      fireEvent.drop(trigger, { dataTransfer });
+      expect(store.get(recentViewedChatIdsAtom)).toEqual(
+        capturedSession.openChatIds,
+      );
+      fireEvent.dragStart(active, { dataTransfer });
+      fireEvent.dragOver(trigger, { dataTransfer });
+      fireEvent.drop(trigger, { dataTransfer });
+      await waitFor(() =>
+        expect(store.get(recentViewedChatIdsAtom)).toEqual([
+          1842, 1799, 1764, 1807,
+        ]),
+      );
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /Chat 1807/ }),
+      );
+      await screen.findByTestId("chat-tab-1807");
+      expect(store.get(recentViewedChatIdsAtom)[0]).toBe(1807);
+      view.unmount();
+    } finally {
+      width.mockRestore();
+    }
   });
 });
