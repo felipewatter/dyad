@@ -102,13 +102,9 @@ export async function getPublishableKey({
       DyadErrorKind.External,
     );
   }
-  if (!keys?.length) {
-    throw new DyadError(
-      "No keys found for Supabase project " + projectId,
-      DyadErrorKind.NotFound,
-    );
-  }
-  const publishableKey = pickPublishableKey(keys);
+  // Paused projects can return an empty list. Give them the same recovery
+  // steps as projects with no usable publishable key.
+  const publishableKey = pickPublishableKey(keys ?? []);
 
   // Checks the VALUE, not just the entry: the lower tiers match on `type`/`name`
   // alone, so a key listed without its value would otherwise be baked into the

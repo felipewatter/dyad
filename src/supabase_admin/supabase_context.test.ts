@@ -215,6 +215,31 @@ describe("getSupabaseClientCode", () => {
     },
   );
 
+  it.each([
+    { reason: "an empty key list", keys: [] },
+    {
+      reason: "only a secret key",
+      keys: PROJECT_API_KEYS.filter((key) => key.type === "secret"),
+    },
+  ])(
+    "suggests checking for a paused project or wrong account for $reason",
+    async ({ keys }) => {
+      getProjectApiKeysMock.mockResolvedValue(keys);
+      await expect(
+        getSupabaseClientCode({
+          projectId: "missing-publishable-key",
+          organizationSlug: null,
+        }),
+      ).rejects.toMatchObject({
+        kind: DyadErrorKind.NotFound,
+        message: expect.stringMatching(
+          /may be paused.*Resume the project in Supabase.*reconnect/i,
+        ),
+      });
+      expect(getProjectApiKeysMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("never embeds a secret key", async () => {
     getProjectApiKeysMock.mockResolvedValue(PROJECT_API_KEYS);
 
