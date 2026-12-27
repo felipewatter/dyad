@@ -350,7 +350,9 @@ function injectHTML(buf) {
 
   const headRegex = /<head[^>]*>/i;
   if (headRegex.test(txt)) {
-    txt = txt.replace(headRegex, `$&\n${allScripts}`);
+    // A replacement string would expand $& in the recorder's CSS escape
+    // helper to the opening head tag, breaking JS when it contains quotes.
+    txt = txt.replace(headRegex, (head) => `${head}\n${allScripts}`);
   } else {
     txt = allScripts + "\n" + txt;
     parentPort?.postMessage(
