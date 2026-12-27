@@ -16,7 +16,7 @@ import {
 } from "@/testing/hybrid_chat_harness";
 import { h } from "@/testing/hybrid.setup";
 import { apps, chats, messages } from "@/db/schema";
-import { writeSettings } from "@/main/settings";
+import { readSettings, writeSettings } from "@/main/settings";
 import { ipc } from "@/ipc/types";
 import type { McpToolDef } from "@/pro/main/ipc/handlers/local_agent/tools/mcp_type_defs";
 import { CLAUDE_TOOL_DESCRIPTION_LIMIT } from "./tool_description_overflow";
@@ -181,6 +181,45 @@ beforeEach(() => {
   });
 });
 
+it.each([
+  { subtype: "success", turns: 212, paused: false },
+  { subtype: "success", turns: 100, paused: false },
+  { subtype: "error_max_turns", turns: 25, paused: true },
+  { subtype: "error_max_turns", turns: 100, paused: true },
+])(
+  "uses the CLI stop reason for $subtype at $turns turns",
+  async ({ subtype, turns, paused }) => {
+    // Keep the fixture independent of changes to the default preset.
+    const run = calls.run.getMockImplementation()!;
+    calls.run.mockImplementationOnce(async (turn) =>
+      run({
+        ...turn,
+        onEvent: (event: { type: string }) =>
+          turn.onEvent(
+            event.type === "result"
+              ? { ...event, subtype, num_turns: turns, is_error: paused }
+              : event,
+          ),
+      }),
+    );
+    const chatId = await ipc.chat.createChat({ appId: harness.appId });
+    const previous = readSettings().maxToolCallSteps;
+    writeSettings({ maxToolCallSteps: 100 });
+    try {
+      await harness.streamChat("Check the response status", { chatId });
+    } finally {
+      writeSettings({ maxToolCallSteps: previous });
+    }
+    expect(calls.run).toHaveBeenCalledOnce();
+    const chat = await harness.db.query.chats.findFirst({
+      where: eq(chats.id, chatId),
+      with: { messages: true },
+    });
+    const answer = chat?.messages.find((m) => m.role === "assistant")?.content;
+    expect(answer).toContain("Answer");
+    expect(answer?.includes("<dyad-step-limit")).toBe(paused);
+  },
+);
 it("disabling the experiment preserves existing chat history and blocks CLI dispatch", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   await harness.db

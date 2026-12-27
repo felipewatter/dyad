@@ -2311,7 +2311,10 @@ export async function handleLocalAgentStream(
       // A successful blueprint write owns the end of this user turn. Do not
       // start Explorer synthesis or todo follow-up passes against an
       // unapproved blueprint.
-      if (shouldStopAfterAppBlueprintWrite(ctx)) {
+      if (
+        claudeRuntime?.reachedTurnLimit ||
+        shouldStopAfterAppBlueprintWrite(ctx)
+      ) {
         break;
       }
 
@@ -2473,7 +2476,11 @@ export async function handleLocalAgentStream(
     }
 
     // Check if we hit the step limit and append a notice to the response
-    if (totalStepsExecuted >= maxToolCallSteps) {
+    if (
+      claudeRuntime
+        ? claudeRuntime.reachedTurnLimit
+        : totalStepsExecuted >= maxToolCallSteps
+    ) {
       hitStepLimit = true;
       if (workspace) workspace.outcome.stepLimitReached = true;
       logger.info(

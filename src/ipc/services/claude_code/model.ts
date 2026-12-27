@@ -59,6 +59,7 @@ export class ClaudeCodeModel implements LanguageModelV3 {
   readonly provider = "claude-code";
   readonly supportedUrls = {};
   stepsExecuted = 0;
+  reachedTurnLimit = false;
   private prepared = false;
   private usageId?: string;
   async prepare(signal: AbortSignal) {
@@ -101,6 +102,7 @@ export class ClaudeCodeModel implements LanguageModelV3 {
   async doStream(
     options: LanguageModelV3CallOptions,
   ): Promise<LanguageModelV3StreamResult> {
+    this.reachedTurnLimit = false;
     const runtime = this.runtime;
     if (!runtime)
       throw new DyadError(
@@ -442,6 +444,10 @@ export class ClaudeCodeModel implements LanguageModelV3 {
         );
       }
       signal.throwIfAborted();
+      // num_turns is usage data. Only the terminal reason establishes a
+      // limit pause. A deliberate tool stop takes precedence.
+      this.reachedTurnLimit =
+        !stopAfterTool && result.subtype === "error_max_turns";
       completed = true;
       text(filter("", true));
       if (textStarted) emit({ type: "text-end", id: "claude-text" });
