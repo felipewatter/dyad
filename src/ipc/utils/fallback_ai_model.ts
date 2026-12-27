@@ -620,6 +620,22 @@ class FallbackModel implements LanguageModelV3 {
     await waitForRetryDelay(delayMs, abortSignal);
   }
 
+  // OpenRouter's daily free quota is shared. Retrying the same request
+  // or another free model cannot restore it. Keep transient 429s separate.
+  private dailyFreeLimit(error: unknown): DyadError | undefined {
+    if (!/^openrouter(?:\.|$)/i.test(this.provider)) return;
+    const { statusCode, errorString } = getErrorDetails(error);
+    if (
+      (statusCode !== undefined && statusCode !== 429) ||
+      !/(?:^|[\s:])free-models-per-day(?:$|[\s.,;])/.test(errorString)
+    )
+      return;
+    return new DyadError(
+      "OpenRouter's daily free model limit has been reached. Wait for the quota to reset or select a different configured provider before continuing.",
+      DyadErrorKind.RateLimited,
+    );
+  }
+
   private exhaustedError(operationName: string, error: unknown): unknown {
     // A billing-source boundary stopped recovery; other models were not tried.
     // Preserve the provider's rejection and classification for the caller.
@@ -656,6 +672,8 @@ class FallbackModel implements LanguageModelV3 {
         } catch (error) {
           const failedModelId = this.modelId;
           state.errors.push({ modelId: failedModelId, error });
+          const limit = this.dailyFreeLimit(error);
+          if (limit) throw limit;
           const action = getFallbackFailureAction(error);
           if (action === "fail") {
             logger.warn(
@@ -771,6 +789,8 @@ class FallbackModel implements LanguageModelV3 {
               // Check for early errors before streaming content
               if (!attemptHasStreamedContent && value && "error" in value) {
                 const error = value.error;
+                const limit = fallbackModel.dailyFreeLimit(error);
+                if (limit) throw limit;
                 const action = getFallbackFailureAction(error);
                 if (action !== "fail") {
                   throw error;
@@ -812,6 +832,11 @@ class FallbackModel implements LanguageModelV3 {
             modelId: failedModelId,
             error: pendingError,
           });
+          const limit = fallbackModel.dailyFreeLimit(pendingError);
+          if (limit) {
+            controller.error(limit);
+            return;
+          }
           const action = getFallbackFailureAction(pendingError);
           if (action === "fail" || hasStreamedContent) {
             logger.warn(

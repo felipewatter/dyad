@@ -1132,3 +1132,68 @@ it("preserves classified errors containing the budget marker", async () => {
   await expect(model.doStream({ prompt: [] })).rejects.toBe(error);
   expect(calls).toEqual(["primary"]);
 });
+
+describe("OpenRouter shared free daily limit", () => {
+  const message = "Rate limit exceeded: free-models-per-day";
+  it.each(["throw", "stream-error", "stream-error-event"] as const)(
+    "stops %s without retrying the same quota",
+    async (type) => {
+      const calls: string[] = [];
+      const error = apiCallError({
+        message,
+        statusCode: 429,
+        isRetryable: true,
+      });
+      const model = createFallback({
+        models: ["vendor/a:free", "openrouter/free"].map((modelId) => ({
+          ...sequencedModel({ modelId, calls, outcomes: [{ type, error }] }),
+          provider: "openrouter.chat",
+        })),
+      }) as LanguageModelV3;
+      await expect(
+        (async () => {
+          const result = await model.doStream({ prompt: [] });
+          await drain(result.stream);
+        })(),
+      ).rejects.toMatchObject({
+        kind: DyadErrorKind.RateLimited,
+        message: expect.stringContaining("daily free"),
+      });
+      expect(calls).toEqual(["vendor/a:free"]);
+    },
+  );
+  it("still retries a short-lived limit", () => {
+    expect(
+      getFallbackFailureAction(
+        apiCallError({
+          message: "Rate limit exceeded: requests-per-minute",
+          statusCode: 429,
+          isRetryable: true,
+        }),
+      ),
+    ).toBe("retry-same");
+  });
+  it("leaves unrelated providers on their existing recovery policy", async () => {
+    const calls: string[] = [];
+    const model = createFallback({
+      models: [
+        sequencedModel({
+          modelId: "other",
+          calls,
+          outcomes: [
+            {
+              type: "throw",
+              error: apiCallError({
+                message,
+                statusCode: 429,
+                isRetryable: true,
+              }),
+            },
+          ],
+        }),
+      ],
+    }) as LanguageModelV3;
+    await drain((await model.doStream({ prompt: [] })).stream);
+    expect(calls).toEqual(["other", "other"]);
+  });
+});
