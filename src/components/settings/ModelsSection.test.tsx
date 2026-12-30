@@ -32,6 +32,30 @@ describe("ModelsSection", () => {
     mocks.useLanguageModelsForProvider.mockReset();
   });
 
+  it("distinguishes an unknown limit from a configured window of the same size", () => {
+    mocks.useLanguageModelsForProvider.mockReturnValue({
+      data: [
+        { apiName: "unknown", displayName: "Unknown", type: "custom" },
+        {
+          apiName: "known",
+          displayName: "Known",
+          type: "custom",
+          contextWindow: 128000,
+        },
+        { apiName: "cloud", displayName: "Cloud", type: "cloud" },
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ModelsSection providerId="custom::vllm" />
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByText("Unknown context limit · Dyad assumes 128,000 tokens"),
+    ).toBeTruthy();
+    expect(screen.getByText("Context: 128,000 tokens")).toBeTruthy();
+  });
+
   it("keeps Import Models available when loading saved models fails", () => {
     mocks.useLanguageModelsForProvider.mockReturnValue({
       data: undefined,

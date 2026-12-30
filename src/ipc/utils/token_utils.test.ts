@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   getCompactionThreshold,
   getTemperature,
+  getContextWindow,
   estimateToolResultTokens,
   shouldTriggerCompaction,
 } from "@/ipc/utils/token_utils";
@@ -175,5 +176,22 @@ describe("shouldTriggerCompaction", () => {
     expect(shouldTriggerCompaction(175_000, 200_000, "openai")).toBe(true);
     expect(shouldTriggerCompaction(174_999, 200_000, "openai")).toBe(false);
     expect(shouldTriggerCompaction(175_000, 200_000, "google")).toBe(true);
+  });
+});
+
+describe("custom model context window", () => {
+  it("uses the displayed fallback only when there is no configured window", async () => {
+    const model = { provider: "custom::local", name: "local" };
+    const metadata = {
+      apiName: "local",
+      displayName: "Local",
+      type: "custom" as const,
+      id: 1,
+    };
+    mockFindLanguageModel
+      .mockResolvedValueOnce(metadata)
+      .mockResolvedValueOnce({ ...metadata, contextWindow: 65536 });
+    await expect(getContextWindow(model)).resolves.toBe(128000);
+    await expect(getContextWindow(model)).resolves.toBe(65536);
   });
 });

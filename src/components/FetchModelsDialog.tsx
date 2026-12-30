@@ -1,3 +1,4 @@
+import { contextWindowAssumption } from "@/lib/modelContextWindow";
 import { useEffect, useState } from "react";
 import { SearchIcon } from "lucide-react";
 import { Virtuoso } from "react-virtuoso";
@@ -211,11 +212,16 @@ export function FetchModelsDialog({
                           <div className="truncate font-medium">
                             {m.apiName}
                           </div>
-                          {m.contextWindow && (
+                          {m.contextWindow ? (
                             <div className="text-xs text-muted-foreground">
                               Context: {m.contextWindow.toLocaleString()} tokens
                             </div>
-                          )}
+                          ) : !already ? (
+                            <div className="text-xs text-muted-foreground">
+                              Unknown context limit ·{" "}
+                              {contextWindowAssumption()}
+                            </div>
+                          ) : null}
                         </div>
                         {already && (
                           <span className="text-xs text-muted-foreground">

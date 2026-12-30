@@ -1,3 +1,4 @@
+import { contextWindowAssumption } from "@/lib/modelContextWindow";
 import { useState } from "react";
 import { AlertTriangle, PlusIcon, DownloadIcon, TrashIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -178,11 +179,15 @@ export function ModelsSection({ providerId }: ModelsSectionProps) {
                 </p>
               )}
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500 dark:text-gray-400">
-                {model.contextWindow && (
+                {model.contextWindow ? (
                   <span>
                     Context: {model.contextWindow.toLocaleString()} tokens
                   </span>
-                )}
+                ) : model.type === "custom" ? (
+                  <span>
+                    Unknown context limit · {contextWindowAssumption()}
+                  </span>
+                ) : null}
                 {model.maxOutputTokens && (
                   <span>
                     Max Output: {model.maxOutputTokens.toLocaleString()} tokens
