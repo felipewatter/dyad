@@ -1,7 +1,8 @@
+import { vueRouterPaths } from "@/lib/vueRouterPaths";
 import { describe, it, expect } from "vitest";
 import {
   buildRouteLabel,
-  getReactRouterCandidateFiles,
+  getRouterCandidateFiles,
   parseRoutesFromRouterFile,
   parseRoutesFromRouterFiles,
   parseRoutesFromNextFiles,
@@ -136,7 +137,7 @@ describe("parseRoutesFromRouterFile", () => {
   });
 });
 
-describe("getReactRouterCandidateFiles", () => {
+describe("getRouterCandidateFiles", () => {
   it("prioritizes src/App.tsx and includes modular route files", () => {
     const files = [
       "src/main.tsx",
@@ -148,7 +149,7 @@ describe("getReactRouterCandidateFiles", () => {
       "src/pages/Home.tsx",
     ];
 
-    expect(getReactRouterCandidateFiles(files)).toEqual([
+    expect(getRouterCandidateFiles(files)).toEqual([
       "src/App.tsx",
       "src/routes/publicRoutes.tsx",
       "src/routes/protectedRoutes.tsx",
@@ -160,7 +161,7 @@ describe("getReactRouterCandidateFiles", () => {
   it("falls back to root App.tsx when src/App.tsx is absent", () => {
     const files = ["App.tsx", "routes/publicRoutes.tsx"];
 
-    expect(getReactRouterCandidateFiles(files)).toEqual([
+    expect(getRouterCandidateFiles(files)).toEqual([
       "App.tsx",
       "routes/publicRoutes.tsx",
     ]);
@@ -465,5 +466,72 @@ describe("isTanStackStartAppFile", () => {
   it("does not treat generic app config files as TanStack Start signals", () => {
     expect(isTanStackStartAppFile("app.config.ts")).toBe(false);
     expect(isTanStackStartAppFile("app.config.js")).toBe(false);
+  });
+});
+
+describe("Vue Router preview paths", () => {
+  const parseVue = (source: string) =>
+    parseRoutesFromRouterFile(source, vueRouterPaths);
+
+  it("finds conventional router entry points without reading every Vue component", () => {
+    expect(
+      getRouterCandidateFiles([
+        "src/router/index.ts",
+        "router/index.js",
+        "src/router.ts",
+        "src/router/guards.ts",
+        "src/App.vue",
+      ]),
+    ).toEqual(["src/router/index.ts", "router/index.js", "src/router.ts"]);
+  });
+
+  it("resolves nested and absolute routes and ignores unrelated objects and comments", () => {
+    const routes = parseVue(`
+      import { createRouter as makeRouter } from "vue-router"
+      const other = {path: "/unrelated"}
+      const pages: RouteRecordRaw[] = [
+        { path: "/", component: Home },
+        // { path: "/example" }
+        { path: "/account", children: [
+          { path: "", component: Profile },
+          { path: "settings", children: [{ path: "display-name", component: Name }] },
+          { path: "/help", component: Help }
+        ] },
+        { path: "/account", component: Account }
+      ]
+      export default makeRouter({ history: createWebHistory(), routes: pages })
+    `);
+    expect(routes.map((r) => r.path)).toEqual([
+      "/",
+      "/account",
+      "/account/settings",
+      "/account/settings/display-name",
+      "/help",
+    ]);
+    expect(routes[3].label).toBe("Display name");
+  });
+
+  it("omits dynamic, external, wildcard and computed destinations", () => {
+    const routes = parseVue(`
+      import { createRouter } from 'vue-router'
+      const router = createRouter({routes: [
+        {path: '/users/:id', children: [{path: 'edit'}]},
+        {path: '/:pathMatch(.*)*'}, {path: '/*'}, {path: '//other.test'},
+        {path: 'https://other.test'}, {path: getPath()}, {path: '/part' + suffix},
+        {path: '/docs', component: () => import('./Docs.vue')}
+      ]})
+    `);
+    expect(routes).toEqual([{ path: "/docs", label: "Docs" }]);
+  });
+
+  it("ignores incomplete and unrelated router files", () => {
+    expect(
+      parseVue(
+        "import {createRouter} from 'vue-router'; createRouter({routes: [",
+      ),
+    ).toEqual([]);
+    expect(
+      parseVue("const router = createRouter({ routes: [{ path: '/other' }] })"),
+    ).toEqual([]);
   });
 });

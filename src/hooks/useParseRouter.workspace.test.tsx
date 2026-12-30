@@ -83,4 +83,47 @@ describe("useParseRouter", () => {
     });
     expect(ipcMock.readAppFile).not.toHaveBeenCalled();
   });
+  it("reads Vue Router paths only from the selected chat workspace", async () => {
+    ipcMock.listChatPreviewFiles.mockResolvedValueOnce([
+      "src/App.vue",
+      "src/router/index.ts",
+    ]);
+    ipcMock.readChatPreviewFile.mockResolvedValueOnce(`
+      import { createRouter } from 'vue-router';
+      const routes = [{ path: '/pricing', component: Pricing }];
+      export const router = createRouter({ routes });
+    `);
+    const { result } = renderHook(() => useParseRouter(3, 7), { wrapper });
+    await waitFor(() =>
+      expect(result.current.routes).toEqual([
+        { path: "/pricing", label: "Pricing" },
+      ]),
+    );
+    expect(ipcMock.readChatPreviewFile).toHaveBeenCalledWith({
+      chatId: 7,
+      filePath: "src/router/index.ts",
+    });
+    expect(ipcMock.readAppFile).not.toHaveBeenCalled();
+  });
+  it("detects inline routes in a Vue app entry and ignores recursive records", async () => {
+    ipcMock.getApp.mockResolvedValueOnce({
+      files: ["src/App.vue", "src/main.ts"],
+    });
+    ipcMock.readAppFile.mockResolvedValueOnce(`
+      import { createRouter } from "vue-router";
+      const routes = [{path: "/settings", children: routes}] satisfies RouteRecordRaw[];
+      const router = createRouter({routes});
+    `);
+    const { result } = renderHook(() => useParseRouter(3), { wrapper });
+    await waitFor(() =>
+      expect(result.current.routes).toEqual([
+        { path: "/settings", label: "Settings" },
+      ]),
+    );
+    expect(ipcMock.readAppFile).toHaveBeenCalledWith({
+      appId: 3,
+      filePath: "src/main.ts",
+    });
+    expect(ipcMock.readChatPreviewFile).not.toHaveBeenCalled();
+  });
 });
