@@ -123,7 +123,11 @@ describe("GithubOpsService lifecycle", () => {
     handlers.push.mockResolvedValue(pushSummary);
     await expect(
       service.run(7, { type: "push", mode: "normal", provider: "github" }),
-    ).resolves.toEqual({ type: "push", summary: pushSummary });
+    ).resolves.toEqual({
+      type: "push",
+      summary: pushSummary,
+      completedAt: expect.any(String),
+    });
   });
 
   it("keeps settlement pending until an admitted operation finishes", async () => {
@@ -149,8 +153,17 @@ describe("GithubOpsService lifecycle", () => {
     await Promise.resolve();
     expect(settled).toBe(false);
 
+    const beforeRelease = Date.now();
     release();
-    await expect(run).resolves.toEqual({ type: "push", summary: pushSummary });
+    await expect(run).resolves.toEqual({
+      type: "push",
+      summary: pushSummary,
+      completedAt: expect.any(String),
+    });
+    const result = await run;
+    expect(Date.parse(result?.completedAt ?? "")).toBeGreaterThanOrEqual(
+      beforeRelease,
+    );
     await settlement;
     expect(settled).toBe(true);
   });
