@@ -71,7 +71,26 @@ export const estimateMessagesTokens = (messages: Message[]): number => {
 export async function getContextWindow(model?: LargeLanguageModel) {
   const selectedModel = model ?? readSettings().selectedModel;
   const modelOption = await findLanguageModel(selectedModel);
-  return modelOption?.contextWindow || DEFAULT_CONTEXT_WINDOW;
+  if (modelOption?.contextWindow) return modelOption.contextWindow;
+  if (
+    modelOption?.type === "custom" &&
+    modelOption.id !== undefined &&
+    selectedModel.provider.startsWith("custom::")
+  ) {
+    try {
+      const { resolveCustomContext } = await import("./custom_model_discovery");
+      const limit = await resolveCustomContext(
+        selectedModel.provider,
+        modelOption.id,
+        modelOption.apiName,
+      );
+      return limit ?? DEFAULT_CONTEXT_WINDOW;
+    } catch {
+      // Discovery must not block chat when the provider is offline.
+      return modelOption.detectedContextWindow ?? DEFAULT_CONTEXT_WINDOW;
+    }
+  }
+  return DEFAULT_CONTEXT_WINDOW;
 }
 
 export async function getMaxTokens(

@@ -19,7 +19,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useQueryClient } from "@tanstack/react-query";
+import { ipc } from "@/ipc/types";
+import { showError, showSuccess } from "@/lib/toast";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/queryKeys";
 
 interface ModelsSectionProps {
@@ -45,6 +47,19 @@ export function ModelsSection({ providerId }: ModelsSectionProps) {
       queryKey: queryKeys.languageModels.byProviders,
     });
   };
+
+  const refreshLimits = useMutation({
+    mutationFn: () =>
+      ipc.languageModel.refreshCustomProviderModels({ providerId }),
+    networkMode: "always",
+    onSuccess: ({ detected, unknown }) => {
+      invalidateModels();
+      showSuccess(
+        `Detected ${detected} of ${detected + unknown} limits. Saved overrides were kept.`,
+      );
+    },
+    onError: (error) => showError(error),
+  });
 
   // Fetch custom models within this component now
   const {
@@ -181,7 +196,13 @@ export function ModelsSection({ providerId }: ModelsSectionProps) {
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {model.contextWindow ? (
                   <span>
-                    Context: {model.contextWindow.toLocaleString()} tokens
+                    {model.type === "custom" ? "Saved limit · " : "Context: "}
+                    {model.contextWindow.toLocaleString()} tokens
+                  </span>
+                ) : model.detectedContextWindow ? (
+                  <span>
+                    Last detected ·{" "}
+                    {model.detectedContextWindow.toLocaleString()} tokens
                   </span>
                 ) : model.type === "custom" ? (
                   <span>
@@ -217,7 +238,17 @@ export function ModelsSection({ providerId }: ModelsSectionProps) {
       {/* End Custom Models List Area */}
 
       {providerId !== "auto" && (
-        <div className="mt-6 flex gap-2">
+        <div className="mt-6 flex flex-wrap gap-2">
+          {providerId.startsWith("custom::") &&
+            models?.some((m) => m.type === "custom" && !m.contextWindow) && (
+              <Button
+                variant="outline"
+                onClick={() => refreshLimits.mutate()}
+                disabled={refreshLimits.isPending}
+              >
+                {refreshLimits.isPending ? "Refreshing…" : "Refresh limits"}
+              </Button>
+            )}
           {providerId.startsWith("custom::") && (
             <Button
               onClick={() => setIsFetchModelsDialogOpen(true)}

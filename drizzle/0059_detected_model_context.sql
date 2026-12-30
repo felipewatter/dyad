@@ -1,0 +1,1 @@
+ALTER TABLE `language_models` ADD `detected_context_window` integer;

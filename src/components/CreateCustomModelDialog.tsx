@@ -192,8 +192,9 @@ export function CreateCustomModelDialog({
                 id="context-window-hint"
                 className="col-start-2 col-span-3 text-xs text-muted-foreground"
               >
-                If blank, {contextWindowAssumption()}. Check your provider’s
-                limit.
+                {providerId.startsWith("custom::")
+                  ? `Leave blank to use the server limit. If unknown, ${contextWindowAssumption()}.`
+                  : `If blank, ${contextWindowAssumption()}.`}
               </p>
             </div>
           </div>

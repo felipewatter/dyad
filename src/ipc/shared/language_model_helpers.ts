@@ -117,6 +117,7 @@ export async function getLanguageModels({
         description: languageModelsSchema.description,
         maxOutputTokens: languageModelsSchema.max_output_tokens,
         contextWindow: languageModelsSchema.context_window,
+        detectedContextWindow: languageModelsSchema.detected_context_window,
       })
       .from(languageModelsSchema)
       .where(
@@ -131,6 +132,7 @@ export async function getLanguageModels({
       tag: undefined,
       maxOutputTokens: model.maxOutputTokens ?? undefined,
       contextWindow: model.contextWindow ?? undefined,
+      detectedContextWindow: model.detectedContextWindow ?? undefined,
       type: "custom",
     }));
   } catch (error) {

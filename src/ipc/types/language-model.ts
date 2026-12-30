@@ -47,6 +47,7 @@ export const LanguageModelSchema = z.object({
   tagColor: z.string().optional(),
   maxOutputTokens: z.number().optional(),
   contextWindow: z.number().optional(),
+  detectedContextWindow: z.number().int().positive().optional(),
   temperature: z.number().optional(),
   dollarSigns: z.number().optional(),
   effortSettings: EffortSettingsSchema.optional(),
@@ -195,6 +196,13 @@ export const languageModelContracts = {
     channel: "fetch-custom-provider-models",
     input: z.object({ providerId: z.string() }),
     output: z.array(FetchedCustomProviderModelSchema),
+  }),
+
+  refreshCustomProviderModels: defineContract({
+    channel: "refresh-custom-provider-models",
+    input: z.object({ providerId: z.string() }),
+    output: z.object({ detected: z.number(), unknown: z.number() }),
+    invalidates: () => [{ family: "language-models" }],
   }),
 
   importCustomProviderModels: defineContract({

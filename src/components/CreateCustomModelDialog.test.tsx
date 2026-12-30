@@ -38,7 +38,7 @@ it.each([
       </QueryClientProvider>,
     );
     const input = await screen.findByLabelText("Context Window");
-    expect(screen.getByText(/If blank, Dyad assumes 128,000 tokens/).id).toBe(
+    expect(screen.getByText(/If unknown, Dyad assumes 128,000 tokens/).id).toBe(
       input.getAttribute("aria-describedby"),
     );
     fireEvent.change(screen.getByLabelText("Model ID*"), {
