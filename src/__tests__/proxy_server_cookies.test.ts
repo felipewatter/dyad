@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import http from "node:http";
+import { Script } from "node:vm";
 import net from "node:net";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -243,6 +245,37 @@ describe("proxy worker cookie rewriting", () => {
     expect(cookie).toMatch(/;\s*SameSite=None/i);
     expect(cookie).not.toMatch(/Partitioned/i);
     expect(cookie).not.toMatch(/SameSite=Lax/i);
+  });
+
+  it("preserves the recorder script verbatim when the head has quoted attributes", async () => {
+    const head = '<head data-route="admin:preview">';
+    const upstream = await startUpstream([], {
+      contentType: "text/html",
+      body: `<html>${head}<title>Preview</title></head><body>hi</body></html>`,
+    });
+    cleanup.push(upstream.close);
+    const { waitForStart } = startWorker({
+      targetOrigin: upstream.origin,
+      port: await findFreePort(),
+      fallbackPortStart: await findFreePort(),
+      maxPortAttempts: 20,
+      authBootstrapToken: "test",
+    });
+
+    const body = await getBody(await waitForStart());
+    const recorder = body.match(
+      /<script data-dyad-recorder-token="test">([\s\S]*?)<\/script>/,
+    )?.[1];
+    expect(recorder).toBeDefined();
+    expect(() => new Script(recorder!)).not.toThrow();
+    expect(recorder).toBe(
+      readFileSync(
+        path.join(path.dirname(WORKER_PATH), "dyad-recorder-client.js"),
+        "utf8",
+      ),
+    );
+    expect(body.split(head)).toHaveLength(2);
+    expect(body).toContain("<title>Preview</title>");
   });
 
   it("injects the proxy session capability into the auth bootstrap script", async () => {

@@ -552,10 +552,13 @@ async function getBuildVariables(
 const GITHUB_IDENTITY_TTL_MS = 10 * 60 * 1000;
 const githubIdentityCache = new Map<
   string,
-  { identity: GithubRepoIdentity; expiresAt: number }
+  { identity: GithubRepoIdentity; expiresAt: number; checkedRuleOwner?: string }
 >();
 
-async function getGithubRepoIdentity(app: AppRow): Promise<GithubRepoIdentity> {
+async function getGithubRepoIdentity(
+  app: AppRow,
+  { ruleOwner, connecting }: { ruleOwner?: string; connecting?: boolean } = {},
+): Promise<GithubRepoIdentity> {
   if (!app.githubOrg || !app.githubRepo) {
     throw new DyadError(
       "Connect this app to a GitHub repository before deploying to Cloudflare.",
@@ -570,14 +573,25 @@ async function getGithubRepoIdentity(app: AppRow): Promise<GithubRepoIdentity> {
   // otherwise ask GitHub for the same two numbers every few seconds.
   const cacheKey = `${app.githubOrg}/${app.githubRepo}`;
   const cached = githubIdentityCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.identity;
+  if (!connecting && cached && cached.expiresAt > Date.now()) {
+    // A Worker can learn a new login before our cache expires. Recheck the
+    // saved GitHub path once for this mismatch, never a URL from the rule.
+    if (
+      !ruleOwner ||
+      cached.identity.ownerLogin.toLowerCase() === ruleOwner ||
+      cached.checkedRuleOwner === ruleOwner
+    ) {
+      return cached.identity;
+    }
   }
   let response: Response;
   try {
     response = await fetch(
-      `${getGitHubApiBase()}/repos/${app.githubOrg}/${app.githubRepo}`,
-      { headers: { Authorization: `Bearer ${githubToken}` } },
+      `${getGitHubApiBase()}/repos/${encodeURIComponent(app.githubOrg)}/${encodeURIComponent(app.githubRepo)}`,
+      {
+        headers: { Authorization: `Bearer ${githubToken}` },
+        signal: ruleOwner ? AbortSignal.timeout(5000) : undefined,
+      },
     );
   } catch (error) {
     throw new DyadError(
@@ -613,8 +627,23 @@ async function getGithubRepoIdentity(app: AppRow): Promise<GithubRepoIdentity> {
     repoId: String(repo.id),
     repoName: repo.name ?? app.githubRepo,
   };
+  // A transfer or a different repository at the old path is not a rename.
+  // Do not replace the identity we just used to check access.
+  if (
+    cached &&
+    (ruleOwner || (connecting && cached.expiresAt > Date.now())) &&
+    (cached.identity.repoId !== identity.repoId ||
+      cached.identity.ownerId !== identity.ownerId)
+  ) {
+    if (ruleOwner) cached.checkedRuleOwner = ruleOwner;
+    throw new DyadError(
+      "The GitHub repository or owner changed. Verify the linked repository before reconnecting.",
+      DyadErrorKind.Conflict,
+    );
+  }
   githubIdentityCache.set(cacheKey, {
     identity,
+    checkedRuleOwner: ruleOwner,
     expiresAt: Date.now() + GITHUB_IDENTITY_TTL_MS,
   });
   return identity;
@@ -878,7 +907,8 @@ async function handleConnectWorker(
     );
   }
 
-  const repo = await getGithubRepoIdentity(app);
+  // Access polling can predate a rename. Refresh before creating a rule.
+  const repo = await getGithubRepoIdentity(app, { connecting: true });
 
   let createdWorkerName: string | null = null;
   let createdTriggerUuid: string | null = null;
@@ -1122,6 +1152,36 @@ async function handleConnectWorker(
   }
 }
 
+async function ruleMatchesApp(
+  rule: CloudflareTrigger,
+  app: AppRow,
+  rootDirectory: string,
+): Promise<boolean> {
+  const expected = {
+    owner: app.githubOrg,
+    repo: app.githubRepo,
+    branch: app.githubBranch ?? DEFAULT_BRANCH,
+    rootDirectory,
+  };
+  if (triggerDeploys(rule, expected)) return true;
+
+  // Check GitHub only if the owner name is the sole difference. Never
+  // retarget Git or rewrite a project's saved link from a status read.
+  const owner = rule.repo_connection?.provider_account_name;
+  if (!owner || !triggerDeploys(rule, { ...expected, owner })) return false;
+  const canonical = await getGithubRepoIdentity(app, {
+    ruleOwner: owner.toLowerCase(),
+  }).catch(() => null);
+  return (
+    !!canonical &&
+    triggerDeploys(rule, {
+      ...expected,
+      owner: canonical.ownerLogin,
+      repo: canonical.repoName,
+    })
+  );
+}
+
 async function handleGetDeploymentStatus({
   appId,
   rootDirectory,
@@ -1170,13 +1230,7 @@ async function handleGetDeploymentStatus({
     // The rule stays on the branch and repository it was made for. An app
     // moved to another one still syncs, but nothing deploys.
     const ruleDeploys =
-      rule &&
-      !triggerDeploys(rule, {
-        owner: app.githubOrg,
-        repo: app.githubRepo,
-        branch: app.githubBranch ?? DEFAULT_BRANCH,
-        rootDirectory: row.rootDirectory,
-      })
+      rule && !(await ruleMatchesApp(rule, app, row.rootDirectory))
         ? describeTriggerSource(rule)
         : null;
     const recent = builds.slice(0, RECENT_BUILDS_LIMIT);

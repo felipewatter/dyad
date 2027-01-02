@@ -669,6 +669,14 @@ export function ConnectedGitHubConnector({
               {banner.detail}
             </p>
           )}
+          {banner.completedAt && (
+            <time
+              className="block text-xs text-muted-foreground mt-0.5"
+              dateTime={banner.completedAt}
+            >
+              {new Date(banner.completedAt).toLocaleString()}
+            </time>
+          )}
         </div>
       )}
       {banner?.kind === "warning" && (

@@ -26,6 +26,8 @@ const POPOVER_HEIGHT = 180;
 interface FloatingSelection {
   x: number;
   y: number;
+  buttonX: number;
+  buttonY: number;
   selectedText: string;
   startOffset: number;
   selectionLength: number;
@@ -71,14 +73,30 @@ function findAnnotationMark(container: HTMLElement, annotationId: string) {
   );
 }
 
-function clampToViewport(rect: DOMRect): { x: number; y: number } {
-  return {
-    x: Math.max(
-      8,
-      Math.min(rect.right + 6, window.innerWidth - POPOVER_WIDTH - 8),
-    ),
-    y: Math.max(8, Math.min(rect.top, window.innerHeight - POPOVER_HEIGHT - 8)),
-  };
+function placement(source: Element | Range, rect: DOMRect) {
+  const maxLeft = window.innerWidth - POPOVER_WIDTH - 8;
+  const x = Math.max(8, Math.min(rect.right + 6, maxLeft));
+  const y = Math.max(
+    8,
+    Math.min(rect.top, window.innerHeight - POPOVER_HEIGHT - 8),
+  );
+
+  // Near the right edge the editor's clamped position can cover the
+  // selection. Keep the button clear of its last line until it is clicked.
+  const gap = 15;
+  const buttonHeight = 32; // h-8
+  const maxTop = window.innerHeight - buttonHeight - 8;
+  const buttonX = Math.max(8, Math.min(rect.right + gap, maxLeft));
+  let buttonY = Math.max(8, Math.min(rect.top, maxTop));
+  if (buttonX < rect.right + gap) {
+    if (rect.bottom + gap <= maxTop) {
+      buttonY = rect.bottom + gap;
+    } else {
+      const above = source.getBoundingClientRect().top - buttonHeight - gap;
+      buttonY = above >= 8 ? above : Math.max(8, rect.top - buttonHeight - gap);
+    }
+  }
+  return { x, y, buttonX, buttonY };
 }
 
 export function ChatMessageAnnotationLayer({
@@ -210,7 +228,7 @@ export function ChatMessageAnnotationLayer({
       if (!rect) return;
       anchorRef.current = { kind: "mark", id: annotation.id };
       setFloating({
-        ...clampToViewport(rect),
+        ...placement(source, rect),
         selectedText: annotation.selectedText,
         startOffset: annotation.startOffset,
         selectionLength: annotation.selectionLength,
@@ -272,7 +290,7 @@ export function ChatMessageAnnotationLayer({
       const rect = anchorRect(range);
       if (!rect) return;
       anchorRef.current = { kind: "range", range: range.cloneRange() };
-      setFloating({ ...clampToViewport(rect), ...snapshot });
+      setFloating({ ...placement(range, rect), ...snapshot });
       setActiveId(null);
       setComment("");
       setShowEditor(false);
@@ -354,7 +372,8 @@ export function ChatMessageAnnotationLayer({
         anchor.kind === "mark"
           ? findAnnotationMark(container, anchor.id)
           : anchor.range;
-      const rect = source ? anchorRect(source) : null;
+      if (!source) return;
+      const rect = anchorRect(source);
 
       // An anchor with no box left (its node was replaced out from under us)
       // keeps its current position: dropping the popover here would throw away
@@ -365,10 +384,14 @@ export function ChatMessageAnnotationLayer({
         return;
       }
 
-      const { x, y } = clampToViewport(rect);
+      const next = placement(source, rect);
       setFloating((previous) =>
-        previous && (previous.x !== x || previous.y !== y)
-          ? { ...previous, x, y }
+        previous &&
+        (previous.x !== next.x ||
+          previous.y !== next.y ||
+          previous.buttonX !== next.buttonX ||
+          previous.buttonY !== next.buttonY)
+          ? { ...previous, ...next }
           : previous,
       );
     };
@@ -429,7 +452,7 @@ export function ChatMessageAnnotationLayer({
         ref={setPopoverRef}
         type="button"
         className="fixed z-50 flex h-8 animate-in items-center justify-center gap-1.5 rounded-full bg-primary px-3 text-xs font-medium whitespace-nowrap text-primary-foreground shadow-md ring-offset-background transition duration-150 ease-out fade-in-0 zoom-in-95 hover:bg-primary/90 hover:shadow-lg active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:animate-none motion-reduce:transition-none"
-        style={{ left: floating.x + 15, top: floating.y }}
+        style={{ left: floating.buttonX, top: floating.buttonY }}
         // Keep the browser from collapsing the selection on mousedown, so the
         // text stays visibly highlighted while the comment is being written.
         onMouseDown={(event) => event.preventDefault()}

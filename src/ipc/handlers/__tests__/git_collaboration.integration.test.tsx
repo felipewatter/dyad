@@ -448,6 +448,7 @@ describe("Git collaboration actions (integration)", () => {
 
     cleanup();
     await mountAppDetails(app);
+    const startedAt = Date.now();
     fireEvent.click(
       await screen.findByRole("button", { name: "Sync to GitHub" }),
     );
@@ -456,9 +457,14 @@ describe("Git collaboration actions (integration)", () => {
     // text of this sync rather than for the element.
     await waitFor(
       () => {
-        expect(screen.getByTestId("github-sync-success").textContent).toBe(
+        const banner = screen.getByTestId("github-sync-success");
+        expect(banner.textContent).toContain(
           "Successfully pushed to GitHub!2 commits on main: 1 file added.",
         );
+        const time = banner.querySelector("time");
+        const completed = new Date(time?.dateTime ?? "");
+        expect(completed.getTime()).toBeGreaterThanOrEqual(startedAt);
+        expect(time?.textContent).toBe(completed.toLocaleString());
       },
       { timeout: 30_000 },
     );

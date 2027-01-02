@@ -195,6 +195,7 @@ const githubOpsBannerSchema = z
     kind: z.enum(["success", "error", "info", "warning"]),
     code: z.string().optional(),
     completedOperation: operationTypeSchema.optional(),
+    completedAt: z.string().datetime().optional(),
     message: z.string().max(MAX_GITHUB_OPS_ERROR_MESSAGE_LENGTH),
     detail: z.string().max(MAX_GITHUB_OPS_ERROR_MESSAGE_LENGTH).optional(),
   })
@@ -362,7 +363,11 @@ const pushSummarySchema = z
   })
   .strict();
 export const GithubOperationResultSchema = z
-  .object({ type: z.literal("push"), summary: pushSummarySchema })
+  .object({
+    type: z.literal("push"),
+    summary: pushSummarySchema,
+    completedAt: z.string().datetime().optional(),
+  })
   .strict();
 
 // The state types are hand-written so `state.ts` stays free of zod. Either

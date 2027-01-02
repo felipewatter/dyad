@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   getCompactionThreshold,
   getTemperature,
+  getContextWindow,
   estimateToolResultTokens,
   shouldTriggerCompaction,
 } from "@/ipc/utils/token_utils";
@@ -14,6 +15,11 @@ vi.mock("@/main/settings", () => ({
 
 vi.mock("@/ipc/utils/findLanguageModel", () => ({
   findLanguageModel: vi.fn(),
+}));
+
+const discover = vi.hoisted(() => vi.fn());
+vi.mock("@/ipc/utils/custom_model_discovery", () => ({
+  resolveCustomContext: discover,
 }));
 
 const mockFindLanguageModel = vi.mocked(findLanguageModel);
@@ -175,5 +181,43 @@ describe("shouldTriggerCompaction", () => {
     expect(shouldTriggerCompaction(175_000, 200_000, "openai")).toBe(true);
     expect(shouldTriggerCompaction(174_999, 200_000, "openai")).toBe(false);
     expect(shouldTriggerCompaction(175_000, 200_000, "google")).toBe(true);
+  });
+});
+
+describe("custom model context window", () => {
+  it("uses the displayed fallback only when there is no configured window", async () => {
+    const model = { provider: "custom::local", name: "local" };
+    const metadata = {
+      apiName: "local",
+      displayName: "Local",
+      type: "custom" as const,
+      id: 1,
+    };
+    mockFindLanguageModel
+      .mockResolvedValueOnce(metadata)
+      .mockResolvedValueOnce({ ...metadata, contextWindow: 65536 });
+    discover.mockResolvedValueOnce(undefined);
+    await expect(getContextWindow(model)).resolves.toBe(128000);
+    await expect(getContextWindow(model)).resolves.toBe(65536);
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the live window for custom models, keeping an offline estimate distinct", async () => {
+    const model = { provider: "custom::local", name: "local" };
+    const metadata = {
+      apiName: "local",
+      displayName: "Local",
+      type: "custom" as const,
+      id: 1,
+      detectedContextWindow: 32768,
+    };
+    mockFindLanguageModel
+      .mockResolvedValueOnce(metadata)
+      .mockResolvedValueOnce(metadata);
+    discover
+      .mockResolvedValueOnce(65536)
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(getContextWindow(model)).resolves.toBe(65536);
+    await expect(getContextWindow(model)).resolves.toBe(32768);
   });
 });

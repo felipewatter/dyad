@@ -1272,6 +1272,7 @@ describe("push summaries", () => {
       result: {
         type: "push",
         summary: { ...baseSummary, ...summary },
+        completedAt: "2026-09-18T14:45:01.000Z",
       },
     }).state;
   }
@@ -1299,6 +1300,7 @@ describe("push summaries", () => {
       kind: "success",
       completedOperation: "push",
       message: "Successfully pushed to GitHub!",
+      completedAt: "2026-09-18T14:45:01.000Z",
       detail: "3 commits on main: 5 files added, 2 modified, 1 deleted.",
     });
   });
@@ -1306,6 +1308,7 @@ describe("push summaries", () => {
   it("says when the remote already had everything", () => {
     expect(complete({ outcome: "up-to-date" }).banner).toMatchObject({
       kind: "success",
+      completedAt: "2026-09-18T14:45:01.000Z",
       message: "GitHub is already up to date.",
       detail: "Your latest commit on main was already on GitHub.",
     });

@@ -131,12 +131,18 @@ export type PushSummary = {
   remoteTip: string | null;
 };
 
-export type GithubOperationResult = { type: "push"; summary: PushSummary };
+export type GithubOperationResult = {
+  type: "push";
+  summary: PushSummary;
+  completedAt?: string;
+};
 
 export type GithubOpsBanner = {
   kind: "success" | "error" | "info" | "warning";
   code?: string;
   completedOperation?: GithubOperation["type"];
+  /** ISO completion time from the producer, independent of when a view mounts. */
+  completedAt?: string;
   message: string;
   /** A second, smaller line under `message` with the specifics. */
   detail?: string;

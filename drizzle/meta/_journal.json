@@ -414,6 +414,13 @@
       "when": 1797977579197,
       "tag": "0058_idle_workspace_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1798634831963,
+      "tag": "0059_detected_model_context",
+      "breakpoints": true
     }
   ]
 }

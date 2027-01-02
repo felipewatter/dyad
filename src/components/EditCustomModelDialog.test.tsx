@@ -111,6 +111,10 @@ describe("EditCustomModelDialog", () => {
       </QueryClientProvider>,
     );
 
+    const limit = screen.getByLabelText("Context Window");
+    expect(screen.getByText(/If blank, Dyad assumes 128,000 tokens/).id).toBe(
+      limit.getAttribute("aria-describedby"),
+    );
     fireEvent.change(screen.getByLabelText("Name*"), {
       target: { value: "Updated name" },
     });

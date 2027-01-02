@@ -914,7 +914,10 @@ function successBannerContent(
     case "push": {
       const providerLabel = op.provider === "gitlab" ? "GitLab" : "GitHub";
       if (result?.type === "push") {
-        return describePushSummary(result.summary, providerLabel);
+        const banner = describePushSummary(result.summary, providerLabel);
+        return banner.kind === "success" && result.completedAt
+          ? { ...banner, completedAt: result.completedAt }
+          : banner;
       }
       return {
         kind: "success",

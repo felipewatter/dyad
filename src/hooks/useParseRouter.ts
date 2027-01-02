@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useLoadApp } from "@/hooks/useLoadApp";
 import { ipc } from "@/ipc/types";
@@ -38,19 +38,25 @@ function isRouteModuleFile(filePath: string): boolean {
   return (
     /(?:^|\/)routes\/.+\.(?:js|jsx|ts|tsx)$/i.test(filePath) ||
     /(?:^|\/)[^/]*routes?\.(?:js|jsx|ts|tsx)$/i.test(filePath) ||
+    /^(?:src\/)?router\/index\.(?:ts|js)$/i.test(filePath) ||
     /(?:^|\/)router\.(?:js|jsx|ts|tsx)$/i.test(filePath)
   );
 }
 
-export function getReactRouterCandidateFiles(files: string[]): string[] {
+export function getRouterCandidateFiles(files: string[]): string[] {
   const candidates = new Set<string>();
+  const hasVue = files.some((file) => file.endsWith(".vue"));
 
   for (const file of files) {
     if (!hasRouteFileExtension(file)) {
       continue;
     }
 
-    if (isAppEntryFile(file) || isRouteModuleFile(file)) {
+    if (
+      isAppEntryFile(file) ||
+      isRouteModuleFile(file) ||
+      (hasVue && /^(?:src\/)?main\.(?:ts|js)$/.test(file))
+    ) {
       candidates.add(file);
     }
   }
@@ -83,17 +89,23 @@ export function buildRouteLabel(path: string): string {
 }
 
 /**
- * Parses routes from a React Router file content (e.g., App.tsx).
- * Extracts route paths from <Route path="..." /> elements.
+ * Parses static Vue Router records or React Router JSX elements.
  */
 export function parseRoutesFromRouterFile(
   content: string | null,
+  vueRouterPaths?: (source: string) => string[],
 ): ParsedRoute[] {
   if (!content) {
     return [];
   }
 
   try {
+    if (vueRouterPaths && content.includes("vue-router")) {
+      return vueRouterPaths(content).map((path) => ({
+        path,
+        label: buildRouteLabel(path),
+      }));
+    }
     const parsedRoutes: ParsedRoute[] = [];
     const routePathsRegex = /<Route\s+(?:[^>]*\s+)?path=["']([^"']+)["']/g;
     let match: RegExpExecArray | null;
@@ -118,19 +130,17 @@ export function parseRoutesFromRouterFile(
 export function parseRoutesFromRouterFiles(
   contents: Array<string | null | undefined>,
 ): ParsedRoute[] {
-  const parsedRoutes: ParsedRoute[] = [];
+  return mergeRouterPaths(
+    contents.map((content) => parseRoutesFromRouterFile(content ?? null)),
+  );
+}
 
-  for (const content of contents) {
-    for (const route of parseRoutesFromRouterFile(content ?? null)) {
-      if (
-        !parsedRoutes.some((existingRoute) => existingRoute.path === route.path)
-      ) {
-        parsedRoutes.push(route);
-      }
-    }
+function mergeRouterPaths(groups: Array<ParsedRoute[] | undefined>) {
+  const routes = new Map<string, ParsedRoute>();
+  for (const group of groups) {
+    for (const route of group ?? []) routes.set(route.path, route);
   }
-
-  return parsedRoutes;
+  return Array.from(routes.values());
 }
 
 /**
@@ -402,13 +412,37 @@ export function useParseRouter(
       return [];
     }
 
-    return getReactRouterCandidateFiles(files);
+    return getRouterCandidateFiles(files);
   }, [files, isAstroApp, isNextApp, isTanStackStartApp]);
 
+  // Load the syntax parser only for Vue projects. React Query's select
+  // caches each file's parsed routes without replacing its raw content.
+  const needsVueParser = useMemo(
+    () =>
+      candidateRouterFiles.length > 0 &&
+      !!files?.some((file) => file.endsWith(".vue")),
+    [candidateRouterFiles, files],
+  );
+  const vueParser = useQuery({
+    queryKey: queryKeys.system.vueRouterParser,
+    enabled: needsVueParser,
+    queryFn: () => import("@/lib/vueRouterPaths"),
+    staleTime: Infinity,
+    networkMode: "always",
+  });
+  const selectRoutes = useCallback(
+    (content: string | null) =>
+      parseRoutesFromRouterFile(
+        content,
+        needsVueParser ? vueParser.data?.vueRouterPaths : undefined,
+      ),
+    [needsVueParser, vueParser.data],
+  );
   const routerFileQueries = useQueries({
     queries: candidateRouterFiles.map((filePath) =>
       fromWorkspace
         ? {
+            select: selectRoutes,
             queryKey: queryKeys.workspaces.previewFile({
               appId,
               chatId: workspaceChatId,
@@ -422,6 +456,7 @@ export function useParseRouter(
             networkMode: "always" as const,
           }
         : {
+            select: selectRoutes,
             queryKey: queryKeys.appFiles.content({ appId, filePath }),
             queryFn: async () => {
               return ipc.app.readAppFile({ appId: appId!, filePath });
@@ -440,9 +475,7 @@ export function useParseRouter(
         ? parseRoutesFromAstroFiles(files)
         : isTanStackStartApp && files
           ? parseRoutesFromTanStackStartFiles(files)
-          : parseRoutesFromRouterFiles(
-              routerFileQueries.map((query) => query.data ?? null),
-            );
+          : mergeRouterPaths(routerFileQueries.map((query) => query.data));
 
   const routerFileLoading =
     !isNextApp &&
@@ -454,10 +487,13 @@ export function useParseRouter(
     !isNextApp && !isAstroApp && !isTanStackStartApp
       ? (routerFileQueries.find((query) => query.error)?.error ?? null)
       : null;
-  const combinedLoading = filesLoading || routerFileLoading;
-  const combinedError = filesError || routerFileError || null;
+  const combinedLoading =
+    filesLoading || routerFileLoading || vueParser.isLoading;
+  const combinedError =
+    filesError || routerFileError || (needsVueParser ? vueParser.error : null);
   const refresh = async () => {
     await Promise.allSettled([
+      ...(needsVueParser && vueParser.error ? [vueParser.refetch()] : []),
       fromWorkspace ? workspaceFiles.refetch() : refreshApp(),
       ...routerFileQueries.map(async (query) => {
         await query.refetch();

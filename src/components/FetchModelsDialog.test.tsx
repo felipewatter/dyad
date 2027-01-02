@@ -156,6 +156,13 @@ describe("FetchModelsDialog", () => {
     expect(await screen.findByText("llama-3-8b")).toBeTruthy();
     expect(screen.getByText("Context: 8,192 tokens")).toBeTruthy();
     expect(screen.getByText("Already added")).toBeTruthy();
+    const missing = screen.getByText("mistral-7b").closest("label");
+    expect(missing?.textContent).toContain(
+      "Unknown context limit · Dyad assumes 128,000 tokens",
+    );
+    expect(
+      screen.getByText("qwen-2-72b").closest("label")?.textContent,
+    ).not.toContain("Dyad assumes");
     const existingModel = screen.getByText("qwen-2-72b").closest("label");
     expect(existingModel).not.toBeNull();
     expect(

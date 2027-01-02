@@ -1,3 +1,7 @@
+import {
+  contextWindowAssumption,
+  parseContextWindow,
+} from "@/lib/modelContextWindow";
 import React, { useState } from "react";
 import {
   Dialog,
@@ -43,7 +47,7 @@ export function CreateCustomModelDialog({
         maxOutputTokens: maxOutputTokens
           ? parseInt(maxOutputTokens, 10)
           : undefined,
-        contextWindow: contextWindow ? parseInt(contextWindow, 10) : undefined,
+        contextWindow: parseContextWindow(contextWindow),
       };
 
       if (!params.apiName) throw new Error("Model API name is required");
@@ -51,8 +55,6 @@ export function CreateCustomModelDialog({
         throw new Error("Model display name is required");
       if (maxOutputTokens && isNaN(params.maxOutputTokens ?? NaN))
         throw new Error("Max Output Tokens must be a valid number");
-      if (contextWindow && isNaN(params.contextWindow ?? NaN))
-        throw new Error("Context Window must be a valid number");
 
       await ipc.languageModel.createCustomModel({
         providerId: params.providerId,
@@ -174,6 +176,9 @@ export function CreateCustomModelDialog({
               </Label>
               <Input
                 id="context-window"
+                aria-describedby="context-window-hint"
+                min={1}
+                step={1}
                 type="number"
                 value={contextWindow}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
@@ -183,6 +188,14 @@ export function CreateCustomModelDialog({
                 placeholder="Optional: e.g., 8192"
                 disabled={mutation.isPending}
               />
+              <p
+                id="context-window-hint"
+                className="col-start-2 col-span-3 text-xs text-muted-foreground"
+              >
+                {providerId.startsWith("custom::")
+                  ? `Leave blank to use the server limit. If unknown, ${contextWindowAssumption()}.`
+                  : `If blank, ${contextWindowAssumption()}.`}
+              </p>
             </div>
           </div>
           <DialogFooter>

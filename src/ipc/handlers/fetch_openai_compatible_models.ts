@@ -74,6 +74,7 @@ class CustomProviderModelsTransportError extends DyadError {
 export async function fetchOpenAICompatibleModels(
   apiBaseUrl: string,
   apiKey?: string,
+  timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<FetchedCustomProviderModel[]> {
   const url = `${apiBaseUrl.replace(/\/+$/, "")}/models`;
 
@@ -81,7 +82,8 @@ export async function fetchOpenAICompatibleModels(
   try {
     response = await fetch(url, {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: "error",
     });
   } catch (error) {
     const detail = describeTransportFailure(error);
@@ -139,7 +141,7 @@ export async function fetchOpenAICompatibleModels(
       apiName: m.id,
       displayName: m.id,
       contextWindow:
-        Number.isInteger(m.max_model_len) && m.max_model_len > 0
+        Number.isSafeInteger(m.max_model_len) && m.max_model_len > 0
           ? m.max_model_len
           : undefined,
     });

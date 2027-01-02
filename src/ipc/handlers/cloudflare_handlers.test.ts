@@ -17,6 +17,9 @@ const holder = vi.hoisted(() => ({
   refs: {} as Record<string, string>,
   files: {} as Record<string, string>,
   githubCalls: 0,
+  currentLogin: "acme",
+  currentOwnerId: 77,
+  currentRepoId: 501,
   githubOffline: false,
   githubStatus: null as number | null,
   localPnpmVersion: "11.4.2" as string | undefined,
@@ -239,9 +242,9 @@ async function fakeFetch(
     }
     return new Response(
       JSON.stringify({
-        id: 501,
+        id: holder.currentRepoId,
         name: "shop",
-        owner: { id: 77, login: "acme" },
+        owner: { id: holder.currentOwnerId, login: holder.currentLogin },
       }),
     );
   }
@@ -487,6 +490,9 @@ beforeEach(() => {
   };
   holder.localPnpmVersion = "11.4.2";
   holder.githubCalls = 0;
+  holder.currentLogin = "acme";
+  holder.currentOwnerId = 77;
+  holder.currentRepoId = 501;
   holder.githubOffline = false;
   holder.githubStatus = null;
   handlers.clearGithubIdentityCache();
@@ -1740,6 +1746,99 @@ describe("the app's status", () => {
     expect(
       await handlers.handleCheckRepoAccess({ appId, accountId: ACCOUNT }),
     ).toEqual({ hasAccess: false });
+  });
+});
+
+describe("GitHub account renames", () => {
+  const status = () =>
+    handlers.handleGetDeploymentStatus({ appId, rootDirectory: "worker" });
+
+  it("uses the owner returned by GitHub when connecting through the previous login", async () => {
+    holder.currentLogin = "acme-renamed";
+    await handlers.handleConnectWorker({ appId, ...CONNECT });
+    expect(cloudflare.triggers[0]).toMatchObject({
+      repo_connection_uuid: "conn-501",
+      repo_connection: {
+        provider_account_name: "acme-renamed",
+        repo_name: "shop",
+      },
+    });
+    expect(await status()).toMatchObject({
+      ruleMissing: false,
+      ruleDeploys: null,
+    });
+    expect(holder.githubCalls).toBe(1);
+  });
+
+  it("uses a new login even if the access check cached the old login", async () => {
+    await handlers.handleCheckRepoAccess({ appId, accountId: ACCOUNT });
+    holder.currentLogin = "updated-owner";
+    await handlers.handleConnectWorker({ appId, ...CONNECT });
+    expect(cloudflare.triggers[0].repo_connection?.provider_account_name).toBe(
+      "updated-owner",
+    );
+    expect((await status()).ruleDeploys).toBeNull();
+    expect(holder.githubCalls).toBe(2);
+  });
+
+  it("stops before creating a Worker if the repository changed after the access check", async () => {
+    await handlers.handleCheckRepoAccess({ appId, accountId: ACCOUNT });
+    holder.currentRepoId++;
+    await expect(
+      handlers.handleConnectWorker({ appId, ...CONNECT }),
+    ).rejects.toThrow(/repository or owner changed/);
+    expect(cloudflare.workers.size).toBe(0);
+    expect(cloudflare.triggers).toHaveLength(0);
+  });
+
+  describe("an existing Worker", () => {
+    beforeEach(async () => {
+      await handlers.handleConnectWorker({ appId, ...CONNECT });
+      cloudflare.triggers[0].repo_connection!.provider_account_name =
+        "acme-renamed";
+      holder.currentLogin = "acme-renamed";
+    });
+
+    it("rechecks a stale owner once and keeps the cached identity for later polls", async () => {
+      expect((await status()).ruleDeploys).toBeNull();
+      expect((await status()).ruleDeploys).toBeNull();
+      expect(holder.githubCalls).toBe(2);
+    });
+
+    it("recognizes the new login after restarting Dyad", async () => {
+      handlers.clearGithubIdentityCache();
+      expect((await status()).ruleDeploys).toBeNull();
+    });
+
+    it.each(["currentOwnerId", "currentRepoId"] as const)(
+      "retains the warning if GitHub changed %s",
+      async (key) => {
+        holder[key]++;
+        expect((await status()).ruleDeploys).not.toBeNull();
+        expect((await status()).ruleDeploys).not.toBeNull();
+      },
+    );
+
+    it("preserves a different owner warning without querying on every poll", async () => {
+      holder.currentLogin = "acme";
+      expect((await status()).ruleDeploys).not.toBeNull();
+      expect((await status()).ruleDeploys).not.toBeNull();
+      expect(holder.githubCalls).toBe(2);
+    });
+
+    it("keeps status available when the rename cannot be verified", async () => {
+      holder.githubOffline = true;
+      expect((await status()).ruleDeploys).not.toBeNull();
+    });
+
+    it("does not ignore branch and folder changes after a rename", async () => {
+      cloudflare.triggers[0].branch_includes = ["other"];
+      expect((await status()).ruleDeploys).not.toBeNull();
+      cloudflare.triggers[0].branch_includes = ["main"];
+      cloudflare.triggers[0].root_directory = "other";
+      expect((await status()).ruleDeploys).not.toBeNull();
+      expect(holder.githubCalls).toBe(1);
+    });
   });
 });
 

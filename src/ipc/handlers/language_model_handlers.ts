@@ -23,42 +23,17 @@ import {
 import { and, eq } from "drizzle-orm";
 import { IpcMainInvokeEvent } from "electron";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
-import { readSettings } from "../../main/settings";
-import { getEnvVar } from "../utils/read_env";
-import { getProviderApiKeyForRequest } from "../utils/get_model_client";
+import { selectModelsToImport } from "./fetch_openai_compatible_models";
 import {
-  fetchOpenAICompatibleModels,
-  selectModelsToImport,
-} from "./fetch_openai_compatible_models";
+  getCustomProvider,
+  clearCustomCatalog,
+  listCustomModels,
+  refreshCustomModels,
+} from "../utils/custom_model_discovery";
 
 const logger = log.scope("language_model_handlers");
 const handle = createLoggedHandler(logger);
 const handleTyped = createLoggedTypedHandler(logger);
-
-/**
- * Looks the provider up in the database only. Going through
- * getLanguageModelProviders() would also load the remote built-in model
- * catalog, which can stall custom-endpoint discovery when the cloud is
- * unreachable.
- */
-function getCustomProvider(providerId: string) {
-  const provider = db
-    .select()
-    .from(languageModelProvidersSchema)
-    .where(eq(languageModelProvidersSchema.id, providerId))
-    .get();
-  if (!provider) {
-    throw new DyadError(
-      `Custom provider "${providerId}" not found`,
-      DyadErrorKind.NotFound,
-    );
-  }
-  return {
-    name: provider.name,
-    apiBaseUrl: provider.api_base_url,
-    envVarName: provider.env_var_name ?? undefined,
-  };
-}
 
 export function registerLanguageModelHandlers() {
   handle(
@@ -196,21 +171,12 @@ export function registerLanguageModelHandlers() {
 
   handleTyped(
     languageModelContracts.fetchCustomProviderModels,
-    async (_event, { providerId }) => {
-      const provider = getCustomProvider(providerId);
+    async (_event, { providerId }) => listCustomModels(providerId),
+  );
 
-      // Same lookup as chat requests in get_model_client. Read the persisted
-      // settings only: readEffectiveSettings() also fetches remote desktop
-      // config, which would stall local/LAN discovery when api.dyad.sh is
-      // unreachable.
-      const apiKey = getProviderApiKeyForRequest(
-        readSettings().providerSettings?.[providerId]?.apiKey?.value ||
-          (provider.envVarName ? getEnvVar(provider.envVarName) : undefined),
-        provider.name,
-      );
-
-      return fetchOpenAICompatibleModels(provider.apiBaseUrl, apiKey);
-    },
+  handleTyped(
+    languageModelContracts.refreshCustomProviderModels,
+    async (_event, { providerId }) => refreshCustomModels(providerId),
   );
 
   handleTyped(
@@ -236,7 +202,7 @@ export function registerLanguageModelHandlers() {
               displayName: model.displayName,
               apiName: model.apiName,
               customProviderId: providerId,
-              context_window: model.contextWindow || null,
+              detected_context_window: model.contextWindow || null,
             })
             .run();
         }
@@ -305,6 +271,7 @@ export function registerLanguageModelHandlers() {
           description: description || null,
           max_output_tokens: maxOutputTokens || null,
           context_window: contextWindow || null,
+          detected_context_window: null,
           updatedAt: new Date(),
         })
         .where(
@@ -371,6 +338,17 @@ export function registerLanguageModelHandlers() {
 
       // Use transaction to ensure atomicity when updating provider and potentially its models
       const result = db.transaction((tx) => {
+        if (
+          existingProvider.api_base_url !== apiBaseUrl ||
+          existingProvider.env_var_name !== (envVarName || null)
+        ) {
+          tx.update(languageModelsSchema)
+            .set({ detected_context_window: null })
+            .where(
+              eq(languageModelsSchema.customProviderId, existingProvider.id),
+            )
+            .run();
+        }
         // Update the provider
         const updateResult = tx
           .update(languageModelProvidersSchema)
@@ -400,6 +378,7 @@ export function registerLanguageModelHandlers() {
           type: "custom" as const,
         };
       });
+      clearCustomCatalog(existingProvider.id);
       logger.info(`Successfully updated provider`);
       return result;
     },
@@ -566,6 +545,7 @@ export function registerLanguageModelHandlers() {
             `Failed to delete provider with ID "${providerId}" which should have existed.`,
           );
         }
+        clearCustomCatalog(providerId);
         logger.info(`Successfully deleted provider with ID "${providerId}".`);
       });
     },

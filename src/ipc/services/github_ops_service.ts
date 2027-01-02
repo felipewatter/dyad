@@ -177,7 +177,7 @@ export class GithubOpsService {
           forceWithLease: op.mode === "lease",
           provider: op.provider,
         });
-        return { type: "push", summary };
+        return { type: "push", summary, completedAt: new Date().toISOString() };
       }
       case "pull":
         return handlePullFromGithub(MAIN_SERVICE_EVENT, { appId });
