@@ -511,6 +511,27 @@ describe("Vue Router preview paths", () => {
     expect(routes[3].label).toBe("Display name");
   });
 
+  it("includes literal Vue aliases and nested routes once", () => {
+    const routes = parseVue(`
+      import { createRouter } from 'vue-router'
+      const aliases = ['/me', '/account', '/:id', '//other.test', dynamic]
+      export default createRouter({ routes: [
+        { path: '/account', alias: aliases, children: [
+          { path: 'prefs', alias: 'settings' }
+        ] },
+        { path: '/users/:id', alias: '/skip' }
+      ] })
+    `);
+    expect(routes.map((r) => r.path)).toEqual([
+      "/account",
+      "/account/prefs",
+      "/account/settings",
+      "/me",
+      "/me/prefs",
+      "/me/settings",
+    ]);
+  });
+
   it("omits dynamic, external, wildcard and computed destinations", () => {
     const routes = parseVue(`
       import { createRouter } from 'vue-router'

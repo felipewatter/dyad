@@ -98,6 +98,41 @@ afterEach(() => {
 });
 
 describe("custom provider context discovery", () => {
+  it("uses one Ollama inspection for the default tag and its shorthand", async () => {
+    add("alpha");
+    add("alpha:latest");
+    add("alpha:small");
+    expect(await refreshCustomModels(providerId)).toEqual({
+      detected: 2,
+      unknown: 1,
+    });
+    expect(
+      requests.mock.calls.filter(([url]) => url.endsWith("/show")),
+    ).toHaveLength(1);
+    expect(
+      db.select().from(models).where(eq(models.apiName, "alpha:small")).get()
+        ?.detected_context_window,
+    ).toBeNull();
+  });
+
+  it("matches a saved shorthand to the running default tag", async () => {
+    const id = add("alpha");
+    requests.mockResolvedValueOnce(
+      Response.json({ data: [{ id: "alpha:latest" }] }),
+    );
+    expect(await resolveCustomContext(providerId, id, "alpha")).toBe(65536);
+  });
+
+  it("does not infer tags for a generic compatible service", async () => {
+    const id = add("alpha:latest");
+    requests.mockResolvedValueOnce(
+      Response.json({ data: [{ id: "alpha", max_model_len: 2048 }] }),
+    );
+    expect(
+      await resolveCustomContext(providerId, id, "alpha:latest"),
+    ).toBeUndefined();
+  });
+
   it("matches only the running model, preserves direct limits and never forwards credentials to sibling paths", async () => {
     expect(await listCustomModels(providerId)).toEqual([
       { apiName: "alpha", displayName: "alpha", contextWindow: 65536 },

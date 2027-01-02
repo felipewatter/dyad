@@ -83,16 +83,34 @@ export function vueRouterPaths(content: string): string[] {
       const record = resolve(item ?? undefined);
       const path = property(record, "path");
       if (path?.type !== "StringLiteral") continue;
-      const value = path.value;
-      if (!parent && !value.startsWith("/")) continue;
-      if (value.startsWith("//") || /[:*?#\\]/.test(value)) continue;
-      const full = value.startsWith("/")
-        ? value
-        : value
-          ? parent.replace(/\/$/, "") + "/" + value
-          : parent;
-      paths.add(full);
-      visit(property(record, "children"), full);
+      function destination(value: string) {
+        if (!parent && !value.startsWith("/")) return;
+        if (value.startsWith("//") || /[:*?#\\]/.test(value)) return;
+        return value.startsWith("/")
+          ? value
+          : value
+            ? parent.replace(/\/$/, "") + "/" + value
+            : parent;
+      }
+      const canonical = destination(path.value);
+      if (!canonical) continue;
+      const children = property(record, "children");
+      paths.add(canonical);
+      visit(children, canonical);
+      const aliases = resolve(property(record, "alias"));
+      if (!aliases) continue;
+      const seen = new Set([canonical]);
+      for (const alias of aliases.type === "ArrayExpression"
+        ? aliases.elements
+        : [aliases]) {
+        if (--remaining < 0) break;
+        if (alias?.type !== "StringLiteral") continue;
+        const alternate = destination(alias.value);
+        if (!alternate || seen.has(alternate)) continue;
+        seen.add(alternate);
+        paths.add(alternate);
+        visit(children, alternate);
+      }
     }
     active.delete(list);
   }

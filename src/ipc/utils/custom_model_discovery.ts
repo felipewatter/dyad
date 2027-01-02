@@ -133,12 +133,19 @@ async function loadCatalog(
     available,
     hasRuntimeList,
     limitFor(name: string) {
-      let item = details.get(name);
+      // Only a running Ollama model establishes the default-tag alias.
+      // A registry host may contain a port, so check just the final segment.
+      let model = byName.get(name);
+      if (!model && running.has(modelName(name))) {
+        const base = modelName(name);
+        if (!base.slice(base.lastIndexOf("/") + 1).includes(":"))
+          model = byName.get(name === base ? base + ":latest" : base);
+      }
+      if (!model) return;
+      let item = details.get(model.apiName);
       if (!item) {
-        const model = byName.get(name);
-        if (!model) return;
         item = inspect(model);
-        details.set(name, item);
+        details.set(model.apiName, item);
       }
       return item;
     },
